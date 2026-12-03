@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Залипалка</title>
+<style>
+  html,body{margin:0;height:100%;background:#0f1420;overflow:hidden;overscroll-behavior:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8ecf4}
+  #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;justify-content:center;align-items:center;
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(10,14,22,.85),rgba(10,14,22,0));
+    z-index:5;transition:opacity .6s,transform .6s}
+  #bar.hidden{opacity:0;transform:translateY(70%);pointer-events:none}
+  .tab{border:0;background:rgba(255,255,255,.06);color:#cfd6e4;border-radius:14px;min-width:48px;height:48px;
+    font-size:22px;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 6px;cursor:pointer}
+  .tab small{font-size:9px;opacity:.7;margin-top:2px;white-space:nowrap}
+  .tab.on{background:rgba(255,255,255,.18);color:#fff}
+  #top{position:fixed;top:calc(8px + env(safe-area-inset-top));right:8px;display:flex;gap:6px;z-index:6;transition:opacity .6s}
+  #top.hidden{opacity:0;pointer-events:none}
+  .ic{border:0;background:rgba(255,255,255,.08);color:#dfe5f0;border-radius:12px;width:40px;height:40px;font-size:18px;cursor:pointer}
+  #title{position:fixed;top:calc(12px + env(safe-area-inset-top));left:14px;z-index:6;font-size:15px;opacity:.75;
+    pointer-events:none;transition:opacity .6s;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+  #title.hidden{opacity:0}
+  #toast{position:fixed;left:50%;top:22%;transform:translate(-50%,-10px);background:rgba(20,26,40,.9);padding:10px 16px;
+    border-radius:14px;font-size:15px;opacity:0;transition:all .5s;pointer-events:none;z-index:7;text-align:center;max-width:80%}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title"></div>
+<div id="top">
+  <button class="ic" id="snd" title="Звук">🔊</button>
+  <button class="ic" id="vib" title="Вибрация">📳</button>
+</div>
+<div id="bar"></div>
+<div id="toast"></div>
+<script>
+/* ===== Залипалка: движок ===== */
+(function(){
+'use strict';
+const Z = window.Z = { modes: [] };
+Z.register = m => Z.modes.push(m);
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W=0,H=0,dpr=1;
+const store = {
+  get(k,d){ try{ const v=localStorage.getItem('zalip:'+k); return v==null?d:JSON.parse(v);}catch(e){return d;} },
+  set(k,v){ try{ localStorage.setItem('zalip:'+k, JSON.stringify(v)); }catch(e){} }
+};
+const settings = { sound: store.get('sound', true), vib: store.get('vib', true) };
+
+/* ---- audio ---- */
+let AC=null, master=null, noiseBuf=null;
+function ensureAudio(){
+  if(!AC){
+    const C = window.AudioContext||window.webkitAudioContext; if(!C) return null;
+    AC = new C();
+    master = AC.createGain(); master.gain.value = settings.sound?0.6:0;
+    const comp = AC.createDynamicsCompressor(); comp.threshold.value=-18; comp.ratio.value=4;
+    master.connect(comp); comp.connect(AC.destination);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate*1, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  }
+  if(AC.state==='suspended') AC.resume();
+  return AC;
+}
+let lastSoundAt = {};
+const audio = {
+  get ctx(){ return AC; }, get out(){ return master; },
+  ok(){ return !!(AC && settings.sound && AC.state==='running'); },
+  /* tone({freq, type='sine', dur=.15, vol=.2, attack=.005, slide=0 (target freq multiplier), detune=0, delay=0}) */
+  tone(o){
+    if(!audio.ok()) return;
+    const t = AC.currentTime + (o.delay||0);
+    const os = AC.createOscillator(), g = AC.createGain();
+    os.type = o.type||'sine'; os.frequency.setValueAtTime(o.freq||440, t);
+    if(o.detune) os.detune.value=o.detune;
+    if(o.slide) os.frequency.exponentialRampToValueAtTime(Math.max(20,(o.freq||440)*o.slide), t+(o.dur||.15));
+    const v=o.vol==null?.2:o.vol, a=o.attack||.005, dur=o.dur||.15;
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(v,t+a);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    os.connect(g); g.connect(o.dest||master); os.start(t); os.stop(t+dur+.05);
+  },
+  /* noise({dur=.08, vol=.2, freq=2000, q=1, type='bandpass', delay=0, slide=0}) */
+  noise(o){
+    if(!audio.ok()) return;
+    const t = AC.currentTime + (o.delay||0), dur=o.dur||.08;
+    const s = AC.createBufferSource(); s.buffer=noiseBuf; s.playbackRate.value = 0.8+Math.random()*0.4;
+    const f = AC.createBiquadFilter(); f.type=o.type||'bandpass'; f.frequency.setValueAtTime(o.freq||2000,t); f.Q.value=o.q||1;
+    if(o.slide) f.frequency.exponentialRampToValueAtTime(Math.max(30,(o.freq||2000)*o.slide), t+dur);
+    const g = AC.createGain(); const v=o.vol==null?.2:o.vol;
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(v,t+(o.attack||.003));
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    s.connect(f); f.connect(g); g.connect(o.dest||master); s.start(t, Math.random()*0.5); s.stop(t+dur+.05);
+  },
+  /* throttle: returns true if sound `key` may play now (min gap ms) */
+  gate(key, ms){ const n=performance.now(); if(n-(lastSoundAt[key]||0)<ms) return false; lastSoundAt[key]=n; return true; },
+  /* pentatonic note helper: step -> freq */
+  note(step, base){ const sc=[0,2,4,7,9]; const o=Math.floor(step/5), i=((step%5)+5)%5; return (base||261.63)*Math.pow(2,(o*12+sc[i])/12); }
+};
+
+/* ---- haptics ---- */
+let lastVib=0;
+function vibrate(p){ if(!settings.vib||!navigator.vibrate) return; const n=performance.now(); if(n-lastVib<35) return; lastVib=n; try{navigator.vibrate(p);}catch(e){} }
+
+/* ---- toast ---- */
+const toastEl=document.getElementById('toast'); let toastT=0;
+function toast(msg){ toastEl.textContent=msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>toastEl.classList.remove('show'),2200); }
+
+/* ---- api for modes ---- */
+const api = {
+  canvas, ctx, audio, vibrate, toast,
+  get W(){return W;}, get H(){return H;}, get dpr(){return dpr;},
+  rand:(a,b)=>a+Math.random()*(b-a), randi:(a,b)=>Math.floor(a+Math.random()*(b-a+1)),
+  clamp:(v,a,b)=>v<a?a:v>b?b:v, lerp:(a,b,t)=>a+(b-a)*t,
+  /* per-mode persistent storage */
+  save:null, load:null,
+  /* safe area: bottom bar height in CSS px, so modes can avoid drawing UI under it */
+  get bottomInset(){ return bar.classList.contains('hidden')?0:bar.offsetHeight; }
+};
+
+/* ---- layout ---- */
+function resize(){
+  dpr = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W*dpr); canvas.height = Math.round(H*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(cur && cur.resize) safe(()=>cur.resize(W,H));
+}
+window.addEventListener('resize', resize);
+
+/* ---- mode switching ---- */
+const bar=document.getElementById('bar'), titleEl=document.getElementById('title'), top=document.getElementById('top');
+let cur=null, curIdx=-1;
+function safe(f){ try{ return f(); }catch(e){ console.error(e); } }
+function start(i){
+  if(cur && cur.destroy) safe(()=>cur.destroy());
+  pointers.clear();
+  curIdx=i; cur=Z.modes[i]; store.set('mode', cur.id);
+  api.save=(k,v)=>store.set(cur.id+':'+k,v); api.load=(k,d)=>store.get(cur.id+':'+k,d);
+  [...bar.children].forEach((b,j)=>b.classList.toggle('on',j===i));
+  titleEl.textContent = cur.icon+' '+cur.name;
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  safe(()=>cur.init(api));
+  if(cur.hint) setTimeout(()=>{ if(Z.modes[curIdx]===cur) toast(cur.hint); }, 300);
+  wake();
+}
+function buildBar(){
+  bar.innerHTML='';
+  Z.modes.forEach((m,i)=>{
+    const b=document.createElement('button'); b.className='tab'; b.innerHTML=m.icon+'<small>'+m.name+'</small>';
+    b.onclick=e=>{ e.stopPropagation(); ensureAudio(); if(i!==curIdx) start(i); };
+    bar.appendChild(b);
+  });
+}
+
+/* ---- auto-hide chrome while playing ---- */
+let idleT=0;
+function wake(){ bar.classList.remove('hidden'); top.classList.remove('hidden'); titleEl.classList.remove('hidden'); clearTimeout(idleT); idleT=setTimeout(hideChrome, 3500); }
+function hideChrome(){ bar.classList.add('hidden'); top.classList.add('hidden'); titleEl.classList.add('hidden'); }
+
+/* ---- input ---- */
+const pointers=new Map();
+function pos(e){ const r=canvas.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; }
+canvas.addEventListener('pointerdown',e=>{
+  ensureAudio(); e.preventDefault(); canvas.setPointerCapture&&canvas.setPointerCapture(e.pointerId);
+  const [x,y]=pos(e); pointers.set(e.pointerId,{x,y});
+  // tap near bottom edge reveals the menu
+  if(y > H-60) wake(); else { clearTimeout(idleT); idleT=setTimeout(hideChrome, 1200); }
+  if(cur&&cur.pointerDown) safe(()=>cur.pointerDown(x,y,e.pointerId,e));
+},{passive:false});
+canvas.addEventListener('pointermove',e=>{
+  const [x,y]=pos(e);
+  if(!pointers.has(e.pointerId)){ if(cur&&cur.hover) safe(()=>cur.hover(x,y)); return; }
+  pointers.set(e.pointerId,{x,y});
+  if(cur&&cur.pointerMove) safe(()=>cur.pointerMove(x,y,e.pointerId,e));
+});
+function up(e){ if(!pointers.has(e.pointerId)) return; const [x,y]=pos(e); pointers.delete(e.pointerId); if(cur&&cur.pointerUp) safe(()=>cur.pointerUp(x,y,e.pointerId,e)); }
+canvas.addEventListener('pointerup',up); canvas.addEventListener('pointercancel',up); canvas.addEventListener('lostpointercapture',up);
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('dblclick',e=>e.preventDefault());
+
+/* ---- top buttons ---- */
+const sndB=document.getElementById('snd'), vibB=document.getElementById('vib');
+function paintBtns(){ sndB.textContent=settings.sound?'🔊':'🔇'; vibB.style.opacity=settings.vib?1:.35; }
+sndB.onclick=()=>{ ensureAudio(); settings.sound=!settings.sound; store.set('sound',settings.sound); if(master) master.gain.value=settings.sound?.6:0; paintBtns(); wake(); };
+vibB.onclick=()=>{ settings.vib=!settings.vib; store.set('vib',settings.vib); paintBtns(); if(settings.vib) vibrate(20); wake(); };
+if(!navigator.vibrate) vibB.style.display='none';
+
+/* ---- loop ---- */
+let last=performance.now(), running=true;
+function frame(t){
+  if(!running) return;
+  let dt=(t-last)/1000; last=t; if(dt>0.05) dt=0.05;
+  if(cur){
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    safe(()=>cur.update&&cur.update(dt));
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    safe(()=>cur.render&&cur.render(ctx));
+  }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){ running=false; if(cur&&cur.pause) safe(()=>cur.pause()); if(AC) AC.suspend(); }
+  else { running=true; last=performance.now(); if(AC&&settings.sound) AC.resume(); requestAnimationFrame(frame); }
+});
+
+/* ---- boot (after all modes registered) ---- */
+Z.boot=function(){
+  resize(); buildBar(); paintBtns();
+  const want=store.get('mode',null); let i=Z.modes.findIndex(m=>m.id===want); if(i<0) i=0;
+  start(i); requestAnimationFrame(frame);
+};
+})();
+</script>
+<!--MODES-->
+<script>Z.boot();</script>
+</body>
+</html>
