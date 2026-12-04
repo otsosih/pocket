@@ -3,7 +3,7 @@
  *  - Object origin = NEAR end (+Z side) of the obstacle, lane centre, ground. Obstacle extends from z=0 to z=-length.
  *  - Colliders are local AABBs {min:[x,y,z], max:[x,y,z], kind}; ~10% smaller than visuals (walkable tops kept exact).
  *  - Pattern item z = position of the object's origin (near end), relative to pattern start (0 … -length).
- *  - Coin / power items carry absolute y of their centre.
+ *  - Coin / power item y = height of the surface/feet they are collected from (core adds +0.8 coin / +1.0 power for the centre).
  */
 window.G = window.G || {};
 (function () {
@@ -53,7 +53,12 @@ window.G = window.G || {};
 
   // ------------------------------------------------------------------ physics constants (shared with validator)
   const PHYS = { g: 26, gFall: 32.5, vj: 9.4, roll: 0.6, shift: 0.16, h: 1.8, hRoll: 0.9 }; // matches core: apex ~1.7m, airtime ~0.68s
-  const speedFor = (d) => 12 + 18 * clamp(d, 0, 1);
+  // matches core: speed = 13 + 17(1 - e^(-dist/2600)), difficulty = dist/6000; live speed used when available
+  const speedFor = (d) => {
+    const v = 13 + 17 * (1 - Math.exp(-clamp(d, 0, 1) * 6000 / 2600));
+    const live = G.state && +G.state.speed > 0 ? +G.state.speed * 1.04 : 0;
+    return Math.max(v, live);
+  };
 
   // ------------------------------------------------------------------ pattern generator
   function rowGap(P) { return P.V * (1.05 - 0.25 * P.d) + 1.5; }
@@ -259,7 +264,7 @@ window.G = window.G || {};
     const items = P.items.filter((it) => !(it.coin && coinBlocked(P, it)));
     const out = { length: -P.z, items: items.map((it) => {
       const o = { lane: it.lane, z: +it.z.toFixed(2) };
-      if (it.type) o.type = it.type; else if (it.power) { o.power = it.power; o.y = it.y; } else { o.coin = true; o.y = +(it.y == null ? 1 : it.y).toFixed(2); }
+      if (it.type) o.type = it.type; else if (it.power) { o.power = it.power; o.y = +Math.max(0, it.y - 1.1).toFixed(2); } else { o.coin = true; o.y = +Math.max(0, (it.y == null ? 1 : it.y) - 0.8).toFixed(2); }
       return o;
     }), zone: P.zone };
     return out;
@@ -409,7 +414,7 @@ window.G = window.G || {};
   let T = null, scene = null, inited = false;
   const geoCache = {}, matCache = {}, texCache = {}, templates = {};
   const pools = {}, recOf = new WeakMap();
-  const activeAnim = new Set(), activeCoins = new Set(), activePow = new Set();
+  const live = new Set(), activeAnim = new Set(), activeCoins = new Set(), activePow = new Set();
   let time = 0;
 
   function boxG(w, h, d) { const k = 'b' + w + ',' + h + ',' + d; return geoCache[k] || (geoCache[k] = new T.BoxGeometry(w, h, d)); }
@@ -583,10 +588,12 @@ window.G = window.G || {};
           const groups = Array.isArray(c.material) && g.groups.length ? g.groups : [{ start: 0, count: g.attributes.position.count, materialIndex: 0 }];
           const P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv ? g.attributes.uv.array : null;
           for (const gr of groups) {
-            const mat = mats[gr.materialIndex]; if (!mat) continue;
-            let b = buckets.get(mat); if (!b) { b = { p: [], n: [], u: [], cast: false }; buckets.set(mat, b); }
+            let mat = mats[gr.materialIndex]; if (!mat) continue;
+            const plain = mat.isMeshLambertMaterial && !mat.map && !mat.transparent && mat.side === T.FrontSide && !(mat.userData && mat.userData.paint) && mat.emissive.getHex() === 0;
+            const col = plain ? mat.color : null; if (plain) mat = VC;
+            let b = buckets.get(mat); if (!b) { b = { p: [], n: [], u: [], c: [], cast: false }; buckets.set(mat, b); }
             const end = Math.min(gr.start + gr.count, g.attributes.position.count);
-            for (let i = gr.start; i < end; i++) { b.p.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); b.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); if (U) b.u.push(U[i * 2], U[i * 2 + 1]); else b.u.push(0, 0); }
+            for (let i = gr.start; i < end; i++) { b.p.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); b.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); if (U) b.u.push(U[i * 2], U[i * 2 + 1]); else b.u.push(0, 0); if (col) b.c.push(col.r, col.g, col.b); }
             b.cast = b.cast || c.castShadow;
           }
           g.dispose(); remove.push(c);
@@ -598,6 +605,7 @@ window.G = window.G || {};
     for (const [mat, b] of buckets) {
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2));
+      if (b.c.length) g.setAttribute('color', new T.Float32BufferAttribute(b.c, 3));
       g.computeBoundingSphere();
       const mesh = new T.Mesh(g, mat); mesh.castShadow = b.cast; if (mat.userData && mat.userData.paint) mesh.userData.paint = 1;
       root.add(mesh);
@@ -610,7 +618,7 @@ window.G = window.G || {};
 
   // ---------------------------------------------------------------- builders (origin = near end, extends to -len)
   const PAINTS = ['#d8c9a0', '#e6e2d6', '#7a2430', '#5e6b3a', '#6f8ca8', '#c9a45c', '#8c3b2a'];
-  let PAINT = null; // placeholder material marked as paint
+  let PAINT = null, VC = null; // placeholder material marked as paint
   function paintMat(col) { return lam(col, { map: TX.grime }); }
   function glowSprite(col, s) { const m = new T.SpriteMaterial({ map: TX.halo, color: col, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: true }); const sp = new T.Sprite(m); sp.scale.set(s, s, 1); return sp; }
 
@@ -774,7 +782,7 @@ window.G = window.G || {};
       B(g, 0.3, 0.05, 0.05, lam('#c42a24'), 0, 0.45, -0.38);
       plane(g, 0.42, 0.42, sgn, 0, 0.62, -0.36, -0.1);
       const st = keep(new T.Group(), 'steam'); st.position.set(0, 0, -0.8);
-      const sm = new T.MeshLambertMaterial({ color: '#d0d4d4', transparent: true, opacity: 0.35, depthWrite: false });
+      const sm = new T.MeshLambertMaterial({ color: '#eef0f0', transparent: true, opacity: 0.25, depthWrite: false });
       const sg = geoCache.sph2 || (geoCache.sph2 = new T.IcosahedronGeometry(0.3, 0));
       for (let i = 0; i < 3; i++) { const p = new T.Mesh(sg, sm); p.userData.ph = i / 3; st.add(p); }
       g.add(st);
@@ -815,7 +823,7 @@ window.G = window.G || {};
     },
     puddle() {
       const g = new T.Group();
-      const m = new T.MeshLambertMaterial({ color: '#ffffff', map: TX.puddle, transparent: true, depthWrite: false, emissive: '#3a4248', polygonOffset: true, polygonOffsetFactor: -2 });
+      const m = new T.MeshLambertMaterial({ color: '#8a949a', map: TX.puddle, transparent: true, depthWrite: false, emissive: '#1a2024', polygonOffset: true, polygonOffsetFactor: -2 });
       const p = new T.Mesh(geoCache.pud || (geoCache.pud = new T.CircleGeometry(1, 16)), m); p.rotation.x = -Math.PI / 2; p.scale.set(1.15, 1.6, 1); p.position.set(0, 0.025, -1.5); g.add(keep(p));
       return g;
     },
@@ -843,6 +851,7 @@ window.G = window.G || {};
     T = window.THREE; if (!T) return;
     TX = textures();
     PAINT = new T.MeshLambertMaterial({ color: PAINTS[0], map: TX.grime }); PAINT.userData.paint = 1;
+    VC = new T.MeshLambertMaterial({ vertexColors: true });
     PAINTS.forEach(paintMat);
     inited = true;
   }
@@ -864,7 +873,7 @@ window.G = window.G || {};
     }
     const o = rec.object; o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.visible = true;
     if (rec.paint.length) { const m = paintMat(pick(PAINTS)); rec.paint.forEach((p) => (p.material = m)); }
-    rec._orph = 0;
+    rec._orph = 0; live.add(rec);
     if (rec.anim.length) activeAnim.add(rec);
     return rec;
   }
@@ -877,8 +886,10 @@ window.G = window.G || {};
     if (!c) {
       if (!coinGeo) {
         coinGeo = new T.CylinderGeometry(0.3, 0.3, 0.07, 16); coinGeo.rotateX(Math.PI / 2);
-        const face = new T.MeshLambertMaterial({ color: '#ffffff', map: TX.coin, emissive: '#5a3c00', emissiveIntensity: 0.6 });
-        coinMats = [new T.MeshLambertMaterial({ color: '#c8962a', emissive: '#4a3000' }), face, face];
+        const side = coinGeo.groups[0], uv = coinGeo.attributes.uv, idx = coinGeo.index;
+        for (let k = side.start; k < side.start + side.count; k++) uv.setXY(idx.getX(k), 0.5, 0.97); // rim pixel of the face texture
+        coinGeo.clearGroups();
+        coinMats = new T.MeshLambertMaterial({ color: '#ffffff', map: TX.coin, emissive: '#5a3c00', emissiveIntensity: 0.6 });
       }
       c = new T.Mesh(coinGeo, coinMats); c.userData.coin = 1;
     }
@@ -933,7 +944,7 @@ window.G = window.G || {};
     if (obj.userData.power) { activePow.delete(obj); (pools['__p' + obj.userData.power] || (pools['__p' + obj.userData.power] = [])).push(obj); return; }
     const rec = recOf.get(obj);
     if (!rec) return;
-    activeAnim.delete(rec);
+    activeAnim.delete(rec); live.delete(rec);
     if (pools[rec.type].indexOf(rec) < 0) pools[rec.type].push(rec);
   }
 
@@ -962,8 +973,8 @@ window.G = window.G || {};
 
   const Obstacles = {
     init, create, createCoin, createPowerup, release, update, nextPattern,
-    TYPES, DEF, POOLS, PHYS, SPAWN_DIST: 160,
-    validate, speedFor,
+    TYPES, DEF, POOLS, PHYS, SPAWN_DIST: 175,
+    validate, speedFor, _live: live,
     stats() { let n = 0; for (const k in pools) n += pools[k].length; return { pooled: n, anim: activeAnim.size, coins: activeCoins.size, pow: activePow.size }; },
   };
   G.Obstacles = Obstacles;

@@ -179,6 +179,7 @@ function toMenu() {
 }
 function gameOver(reason) {
   if (S.mode !== 'play') return;
+  G.deaths = (G.deaths || []).concat([{ reason, dist: Math.round(S.dist), zone: G.World && G.World.zoneHere, near: items.filter(i => i.kind === 'ob' && i.z > -4 && i.z < 4).map(i => i.type + '@' + i.lane).join(',') }]);
   S.mode = 'over'; S.overT = 0; S.reason = reason; S.heroState = reason === 'caught' ? 'caught' : 'fall'; S.stateT = 0;
   S.shake = 0.35; sfx('crash'); setTimeout(() => sfx('caught'), 350);
   call(G.Audio, 'music', 'off');
@@ -439,6 +440,7 @@ function update(dt) {
   const cz = S.mode === 'menu' ? 3.2 : S.chaseDist;
   chaser.root.position.set(chaser.root.position.x + (S.x - chaser.root.position.x) * Math.min(1, dt * 4), 0, cz);
   chaser.root.visible = S.mode === 'menu' || cz < 7.5;
+  if (S.mode === 'menu') chaser.root.position.set(-3.2, 0, -2.2);
   call(chaser, 'update', dt, cs, { speed: S.speed / 13, t: S.overT, lean: 0 });
 
   // camera
@@ -456,6 +458,7 @@ function update(dt) {
 
 function step(h) {
   // move world items toward player
+  spawnZ += S.speed * h;
   for (const it of items) {
     it.z += (S.speed + (it.moveSpeed || 0)) * h;
     it.obj.position.z = it.z;
@@ -505,7 +508,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 G.debug = () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, items: items.length,
-  mode: S.mode, dist: Math.round(S.dist), score: Math.floor(S.score), coins: S.coins, speed: +S.speed.toFixed(1), zone: G.World && G.World.zone, reason: S.reason });
+  deaths: G.deaths || [], mode: S.mode, dist: Math.round(S.dist), score: Math.floor(S.score), coins: S.coins, speed: +S.speed.toFixed(1), zone: G.World && G.World.zone, reason: S.reason });
 G.state = S;
 
 /* ---------- UI wiring ---------- */
