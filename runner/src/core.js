@@ -155,7 +155,7 @@ function spawnPattern() {
 function resetRun() {
   clearItems();
   Object.assign(S, { t: 0, dist: 0, speed: 13, score: 0, coins: 0, lane: 0, x: 0, y: 0, vy: 0, onGround: true, rolling: 0, airT: 0,
-    stateT: 0, heroState: 'run', lean: 0, prevX: 0, stumbleT: -99, chaseDist: 1.6, chaseTarget: 9, invuln: 0, shake: 0, overT: 0,
+    stateT: 0, heroState: 'run', lean: 0, prevX: 0, stumbleT: -99, chaseDist: 3.4, chaseTarget: 9, invuln: 0, shake: 0, overT: 0,
     reason: '', lastSupport: 0, queuedJump: 0, combo: 0 });
   for (const k in S.power) S.power[k] = 0;
   spawnZ = -45; // safe lead-in
@@ -358,7 +358,7 @@ function stumble(side) {
   S.stumbleT = S.t; S.shake = 0.18; sfx('stumble');
   try { navigator.vibrate && navigator.vibrate(30); } catch (e) {}
   if (recent && S.power.board <= 0 && S.invuln <= 0) { gameOver('caught'); return; }
-  S.chaseTarget = 1.6; sfx('whistle');
+  S.chaseTarget = 3.0; sfx('whistle');
 }
 
 /* ---------- update ---------- */
@@ -389,7 +389,7 @@ function update(dt) {
     if (S.combo && S.t - (S._lastCoinT || 0) > 0.7) S.combo = 0;
     // chase
     if (S.t - S.stumbleT > 6) S.chaseTarget = 9;
-    if (S.t < 2.5) S.chaseTarget = 2.2; else if (S.t < 4) S.chaseTarget = 9;
+    if (S.t < 2.5) S.chaseTarget = 3.4; else if (S.t < 4) S.chaseTarget = 9;
     S.chaseDist += (S.chaseTarget - S.chaseDist) * Math.min(1, dt * 1.2);
 
     // spawn & despawn
