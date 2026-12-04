@@ -156,7 +156,7 @@ function resetRun() {
   clearItems();
   Object.assign(S, { t: 0, dist: 0, speed: 13, score: 0, coins: 0, lane: 0, x: 0, y: 0, vy: 0, onGround: true, rolling: 0, airT: 0,
     stateT: 0, heroState: 'run', lean: 0, prevX: 0, stumbleT: -99, chaseDist: 3.4, chaseTarget: 9, invuln: 0, shake: 0, overT: 0,
-    reason: '', lastSupport: 0, queuedJump: 0, combo: 0 });
+    reason: '', lastSupport: 0, queuedJump: 0, combo: 0, lastZone: null });
   for (const k in S.power) S.power[k] = 0;
   spawnZ = -45; // safe lead-in
   while (spawnZ > -170) spawnPattern();
@@ -394,6 +394,11 @@ function update(dt) {
 
     // spawn & despawn
     while (spawnZ > -170) spawnPattern();
+    const zh = G.World && (G.World.zoneHere || G.World.zone);
+    if (zh && zh !== S.lastZone) {
+      if (S.lastZone && S.t > 3) call(G.UI, 'toast', ({ yards: 'ДВОРЫ', garages: 'ГАРАЖИ', market: 'РЫНОК', railway: 'ЖЕЛЕЗКА' })[zh] || zh);
+      S.lastZone = zh;
+    }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       if (it.z > 14) { despawn(it); items.splice(i, 1); }

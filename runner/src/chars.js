@@ -157,7 +157,7 @@ window.G = window.G || {};
     for (let i = 0; i < n; i++) {
       const x = r() * W, y = r() * H, rr = 6 + r() * 22;
       const grd = g.createRadialGradient(x, y, 0, x, y, rr);
-      grd.addColorStop(0, 'rgba(35,30,32,0.42)'); grd.addColorStop(1, 'rgba(35,30,32,0)');
+      grd.addColorStop(0, 'rgba(30,27,29,0.55)'); grd.addColorStop(1, 'rgba(35,30,32,0)');
       g.fillStyle = grd; g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
     }
     g.strokeStyle = INK2; g.lineWidth = 1;
@@ -167,13 +167,14 @@ window.G = window.G || {};
     }
   }
   function skinBase(g, W, H, r) {
-    g.fillStyle = '#c9a690'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#c0a696'; g.fillRect(0, 0, W, H);
     speckle(g, W, H, W * H / 40, 0.06, r, false);
   }
 
   function sleeveCanvas(seed, upper) {
     const W = 384, H = 320, c = mkCanvas(W, H), g = c.getContext('2d'), r = rng(seed);
-    skinBase(g, W, H, r); tFill(g, W, H, r, 150);
+    skinBase(g, W, H, r); tFill(g, W, H, r, 230);
+    for (let i = 0; i < 26; i++) { const f = [tStar, tRose, tSkull, tCross][i % 4]; f(g, r() * W, r() * H, 22 + r() * 26); }
     if (upper) {
       // outer side (u≈0.25 / 0.75) gets the church + ПРАВОСЛАВИЕ, back (u≈0) a star, front a rose
       wrap(W, W * 0.75, 80, (x) => { tText(g, x, 46, 'ПРАВОСЛАВИЕ', 26, true); tCross(g, x, 120, 60, true); tChurch(g, x, 225, 120); });
@@ -198,8 +199,8 @@ window.G = window.G || {};
     const W = 512, H = 256, c = mkCanvas(W, H), g = c.getContext('2d'), r = rng(77);
     skinBase(g, W, H, r); tFill(g, W, H * 0.6, r, 60);
     // chest piece (front) & back piece
-    tText(g, 256, 26, 'ЖИЗНЬ ВОРОВСКАЯ', 22, true);
-    tCross(g, 256, 82, 64, true);
+    tText(g, 256, 22, 'ЖИЗНЬ ВОРОВСКАЯ', 20, true);
+    tCross(g, 256, 66, 52, true);
     tStar(g, 196, 40, 34); tStar(g, 316, 40, 34);
     wrap(W, 0, 90, (x) => { tChurch(g, x, 70, 110); tText(g, x, 18, 'БОГ', 20); });
     tRose(g, 128, 30, 30); tRose(g, 384, 30, 30);
@@ -207,9 +208,9 @@ window.G = window.G || {};
     const top = (u) => {
       let y = 0;
       const df = Math.abs(u - 256), db = Math.min(u, W - u), da = Math.min(Math.abs(u - 128), Math.abs(u - 384));
-      if (df < 78) y = Math.max(y, H * 0.5 * Math.sqrt(1 - (df / 78) ** 2));
-      if (db < 70) y = Math.max(y, H * 0.3 * Math.sqrt(1 - (db / 70) ** 2));
-      if (da < 58) y = Math.max(y, H * 0.62 * Math.sqrt(1 - (da / 58) ** 2));
+      if (df < 64) y = Math.max(y, H * 0.36 * Math.sqrt(1 - (df / 64) ** 2));
+      if (db < 60) y = Math.max(y, H * 0.24 * Math.sqrt(1 - (db / 60) ** 2));
+      if (da < 52) y = Math.max(y, H * 0.5 * Math.sqrt(1 - (da / 52) ** 2));
       return y + 6;
     };
     g.beginPath(); g.moveTo(0, H);
@@ -332,7 +333,7 @@ window.G = window.G || {};
       sleeveU: toon({ map: sleeveCanvas(11, true) }),
       sleeveF: toon({ map: sleeveCanvas(23, false) }),
       torso: toon({ map: torsoCanvas() }),
-      skin: toon({ color: 0xc4a08c }),
+      skin: toon({ color: 0xbda393 }),
       skinTat: toon({ color: 0x9a7a68 }),
       head: toon({ map: headCanvas() }),
       black: toon({ color: 0x1c1c20 }),

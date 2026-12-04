@@ -350,7 +350,7 @@ window.G = window.G || {};
       busy[i] = lastBusy - i <= horizon ? 1 : 0;
     }
     let cur = new Map();
-    const key = (s) => ((((((s.l * 4 + (s.f + 1)) * 64 + s.s) * 128 + s.r) * 4 + (s.hi ? 2 : 0) + (s.gr ? 1 : 0)) * 400 + clamp(Math.round(s.y * 20), 0, 399)) * 400 + clamp(Math.round(s.vy * 10) + 200, 0, 399));
+    const key = (s) => ((((((s.l * 4 + (s.f + 1)) * 64 + s.s) * 128 + s.r) * 4 + (s.hi ? 2 : 0) + (s.gr ? 1 : 0)) * 400 + clamp(Math.round(s.y * 8), 0, 399)) * 400 + clamp(Math.round(s.vy * 1.5) + 200, 0, 399));
     const put = (m, s) => { const k = key(s); const e = m.get(k); if (e) e.mask |= s.mask; else m.set(k, s); };
     for (let l = 0; l < 3; l++) put(cur, { l, f: -1, s: 0, r: 0, y: 0, vy: 0, gr: true, hi: false, mask: 1 << l });
     function step(s, i) {
