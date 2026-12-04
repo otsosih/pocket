@@ -584,6 +584,8 @@ G.Audio = (function () {
       } catch (e) { }
     },
     get available() { return !!AC; },
+    get state() { return ctx ? ctx.state : 'none'; },
+    get playing() { return engine ? engine.kind + ':' + engine.step : 'off'; },
     // test helper: render music offline → Promise<AudioBuffer>
     _renderOffline: function (state, seconds, inten) {
       var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return Promise.reject('no OAC');

@@ -312,7 +312,7 @@ window.G = window.G || {};
   function validate(P, V) {
     const length = P.length != null ? P.length : -P.z;
     const items = P.items;
-    const dz = Math.max(0.4, V / 40), dt = dz / V, n = Math.ceil(length / dz) + 1;
+    const dz = Math.max(0.45, V / 30), dt = dz / V, n = Math.ceil(length / dz) + 1;
     const mk = (v) => [0, 1, 2].map(() => new Float32Array(n).fill(v));
     const solid = mk(0), ramp = mk(-1), low = mk(0), ovMin = mk(99), ovMax = mk(-1);
     const sl = (z) => Math.floor(-z / dz);
@@ -340,6 +340,15 @@ window.G = window.G || {};
       }
     }
     const g = PHYS.g, rollN = Math.ceil(PHYS.roll / dt), shiftN = Math.ceil(PHYS.shift / dt);
+    // actions (jump/roll) only matter if something is within reach ahead in any lane
+    const horizon = Math.ceil(0.9 / dt), busy = new Uint8Array(n);
+    let lastBusy = -1e9;
+    for (let i = n - 1; i >= 0; i--) {
+      let any = false;
+      for (let L = 0; L < 3; L++) if (solid[L][i] || ramp[L][i] >= 0 || low[L][i] || ovMax[L][i] > 0) any = true;
+      if (any) lastBusy = i;
+      busy[i] = lastBusy - i <= horizon ? 1 : 0;
+    }
     let cur = new Map();
     const key = (s) => ((((((s.l * 4 + (s.f + 1)) * 64 + s.s) * 128 + s.r) * 4 + (s.hi ? 2 : 0) + (s.gr ? 1 : 0)) * 400 + clamp(Math.round(s.y * 20), 0, 399)) * 400 + clamp(Math.round(s.vy * 10) + 200, 0, 399));
     const put = (m, s) => { const k = key(s); const e = m.get(k); if (e) e.mask |= s.mask; else m.set(k, s); };
@@ -383,7 +392,7 @@ window.G = window.G || {};
           if (s.l > 0) opts.push(Object.assign({}, s, { f: s.l, l: s.l - 1, s: shiftN }));
           if (s.l < 2) opts.push(Object.assign({}, s, { f: s.l, l: s.l + 1, s: shiftN }));
         }
-        if (s.gr && s.r === 0) {
+        if (s.gr && s.r === 0 && (busy[i] || s.y > 0.5)) {
           opts.push(Object.assign({}, s, { gr: false, vy: PHYS.vj, hi: s.y > 0.5 }));
           opts.push(Object.assign({}, s, { r: rollN }));
         }

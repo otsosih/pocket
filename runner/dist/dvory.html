@@ -2743,6 +2743,8 @@ function lamp(b, gl, s, z, kind) {
   const x = s * 5.4;
   if (kind === 'wood') { b.cyl(x, 0, z, 0.12, 7.6, C.trunk, null, GEO.cyl6); }
   else { b.cyl(x, 0, z, 0.14, 7.8, C.concrete, null, GEO.cyl6); }
+  if (TR() < 0.7) { const px = x - s * 0.16, R = RG.poster[(TR() * RG.poster.length) | 0];
+    if (s > 0) b.rectNX(px, 1.4, z - 0.25, 2.05, z + 0.25, R, C.white); else b.rectX(px, 1.4, z - 0.25, 2.05, z + 0.25, R, C.white); }
   const hx = s * 3.9;
   b.seg(x, 7.5, z, hx, 7.75, z, 0.08, C.steel);
   b.box(Math.min(hx, hx + s * -0.4) - 0.1, 7.55, z - 0.16, Math.max(hx, hx - s * 0.4) + 0.1, 7.72, z + 0.16, C.steel);
@@ -2950,7 +2952,8 @@ function buildYards(b, gb, gl, r, v) {
       for (let i = 0; i < 4; i++) tree(b, s * r.r(8.5, 12.5), r.r(-38, -2), r, r.ch(0.7) ? 'birch' : 'poplar');
       if (r.ch(0.7)) carpetRack(b, s * r.r(10, 12), r.r(-30, -10), Math.PI / 2, r);
       if (r.ch(0.7)) { const z = r.r(-36, -5); container(b, s * 8.5, z, 0, r); container(b, s * 8.5, z - 1.4, 0, r); }
-      if (r.ch(0.6)) lada(b, s * 7.9, r.r(-35, -6), r.ch(0.5) ? 0 : Math.PI, r);
+      if (r.ch(0.75)) { const n = r.i(2, 4), zf = r.r(-38, -4 - n * 4); b.push(sideM(s, 7.3, zf, n * 4)); fenceRow(b, r, n * 4, 2.0); b.pop(); }
+      else if (r.ch(0.7)) lada(b, s * 7.9, r.r(-35, -6), r.ch(0.5) ? 0 : Math.PI, r);
       if (r.ch(0.5)) heatPipe(b, r, s, 0, -CHUNK, 13);
     } else if (layout === 1) {
       // playground + perpendicular building behind
@@ -3041,7 +3044,7 @@ function buildRailway(b, gb, gl, r, v) {
     b.gq(lx + dx - 0.035, lx + dx + 0.035, -CHUNK, 0, 0.141, RG.W, C.steelL);
   }
   for (const s of [-1, 1]) {
-    const plat = (v === 0 && s > 0) || (v === 1 && s < 0);
+    const plat = v === 0 && s > 0;
     if (plat) {
       const x0 = s * 4.5, x1 = s * 10;
       b.box(Math.min(x0, x1), -1.6, -CHUNK, Math.max(x0, x1), 0.95, 0, C.concrete, { skip: 'ny nz pz' });
@@ -3057,8 +3060,8 @@ function buildRailway(b, gb, gl, r, v) {
       lamp(b, gl, s, -10, 'concrete');
     } else {
       sideGround(gb, s, 'railway', r, { slope: true, y: -1.6 });
-      b.push(sideM(s, 11.5, -CHUNK, CHUNK)); b.push(M(0, -1.6, 0)); fenceRow(b, r, CHUNK, 2.2); b.pop(); b.pop();
-      if (r.ch(0.6)) { b.push(M(s * 11.4, 0.4, -20, s > 0 ? -Math.PI / 2 : Math.PI / 2)); b.rect(-1.5, 0, 1.5, 0.75, 0.02, RG.noCross, C.white); b.pop(); }
+      b.push(sideM(s, 8.6, -CHUNK, CHUNK)); b.push(M(0, -1.6, 0)); fenceRow(b, r, CHUNK, 2.6); b.pop(); b.pop();
+      if (r.ch(0.6)) { b.push(M(s * 8.5, 0.2, -20, s > 0 ? -Math.PI / 2 : Math.PI / 2)); b.rect(-1.5, 0, 1.5, 0.75, 0.02, RG.noCross, C.white); b.pop(); }
       for (let i = 0; i < 2; i++) tree(b, s * r.r(13, 20), r.r(-38, -2), r, r.ch(0.5) ? 'poplar' : 'birch');
       b.push(sideM(s, 24, -38.4, 38.4)); b.push(M(0, -1.6, 0)); garageRow(b, r, 12, v * 4 + 1); b.pop(); b.pop();
     }
@@ -3099,7 +3102,7 @@ const W = G.World = {
   zoneAt: zoneOf,
 };
 let scene, variants = {}, active = [], nextIdx = 0, lastDist = 0, root, mats = {};
-const VARIANTS = { yards: 4, garages: 3, market: 3, railway: 2 };
+const VARIANTS = { yards: 4, garages: 3, market: 3, railway: 3 };
 
 W.setupLights = function (sc) {
   const fogCol = 0x6a717c;

@@ -252,7 +252,7 @@ window.G = window.G || {};
     g.fillStyle = '#f4f1ea'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = 'bold 17px "Arial Black","DejaVu Sans",Arial,sans-serif';
     g.fillText('ДВОРЫ', fx, H * 0.3);
-    g.font = 'bold 22px "Arial Black","DejaVu Sans",Arial,sans-serif';
+    g.font = 'bold 26px "Arial Black","DejaVu Sans",Arial,sans-serif';
     g.fillText('ДВОРЫ', 64, H * 0.3);
     return toTex(c);
   }
