@@ -13,6 +13,8 @@ html = f'''<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#2b2d33"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="ДВОРЫ">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png"><link rel="manifest" href="manifest.json">
 <title>ДВОРЫ</title>
 <style>html,body{{margin:0;height:100%;overflow:hidden;background:#2b2d33;overscroll-behavior:none;touch-action:none;
 -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}}
@@ -22,4 +24,5 @@ canvas#game{{position:fixed;inset:0;width:100%;height:100%;display:block;touch-a
 </body></html>'''
 (R/'dist').mkdir(exist_ok=True)
 (R/'dist'/'dvory.html').write_text(html)
+(R/'dist'/'index.html').write_text(html)
 print('built dist/dvory.html', len(html)//1024, 'KB')
