@@ -157,7 +157,7 @@ window.G = window.G || {};
     for (let i = 0; i < n; i++) {
       const x = r() * W, y = r() * H, rr = 6 + r() * 22;
       const grd = g.createRadialGradient(x, y, 0, x, y, rr);
-      grd.addColorStop(0, 'rgba(35,30,32,0.32)'); grd.addColorStop(1, 'rgba(35,30,32,0)');
+      grd.addColorStop(0, 'rgba(35,30,32,0.42)'); grd.addColorStop(1, 'rgba(35,30,32,0)');
       g.fillStyle = grd; g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
     }
     g.strokeStyle = INK2; g.lineWidth = 1;
@@ -167,13 +167,13 @@ window.G = window.G || {};
     }
   }
   function skinBase(g, W, H, r) {
-    g.fillStyle = '#cfa287'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#c9a690'; g.fillRect(0, 0, W, H);
     speckle(g, W, H, W * H / 40, 0.06, r, false);
   }
 
   function sleeveCanvas(seed, upper) {
     const W = 384, H = 320, c = mkCanvas(W, H), g = c.getContext('2d'), r = rng(seed);
-    skinBase(g, W, H, r); tFill(g, W, H, r, 70);
+    skinBase(g, W, H, r); tFill(g, W, H, r, 150);
     if (upper) {
       // outer side (u≈0.25 / 0.75) gets the church + ПРАВОСЛАВИЕ, back (u≈0) a star, front a rose
       wrap(W, W * 0.75, 80, (x) => { tText(g, x, 46, 'ПРАВОСЛАВИЕ', 26, true); tCross(g, x, 120, 60, true); tChurch(g, x, 225, 120); });
@@ -310,7 +310,7 @@ window.G = window.G || {};
   function knitCanvas(base, seed, lines) {
     const W = 128, H = 128, c = mkCanvas(W, H), g = c.getContext('2d'), r = rng(seed);
     g.fillStyle = base; g.fillRect(0, 0, W, H);
-    speckle(g, W, H, 1600, 0.08, r, true); speckle(g, W, H, 1600, 0.1, r, false);
+    speckle(g, W, H, 900, 0.04, r, true); speckle(g, W, H, 900, 0.05, r, false);
     if (lines) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 60, W, 2); g.fillRect(63, 0, 2, H); g.fillStyle = 'rgba(0,0,0,0.18)'; for (let i = 0; i < 4; i++) g.fillRect(20 + i * 25, 0, 1, 60); }
     return toTex(c);
   }
@@ -332,7 +332,7 @@ window.G = window.G || {};
       sleeveU: toon({ map: sleeveCanvas(11, true) }),
       sleeveF: toon({ map: sleeveCanvas(23, false) }),
       torso: toon({ map: torsoCanvas() }),
-      skin: toon({ color: 0xc89a7e }),
+      skin: toon({ color: 0xc4a08c }),
       skinTat: toon({ color: 0x9a7a68 }),
       head: toon({ map: headCanvas() }),
       black: toon({ color: 0x1c1c20 }),
@@ -353,8 +353,8 @@ window.G = window.G || {};
       olive: toon({ map: knitCanvas('#5c604f', 41, false) }),
       oliveSeam: toon({ map: knitCanvas('#585c4b', 42, true) }),
       oliveDark: toon({ color: 0x4b4f40 }),
-      camo: toon({ map: camoCanvas('#a89c78', [['#7a6c4c', 22, 16], ['#66704d', 18, 14], ['#c6b892', 14, 12], ['#3f3a2d', 30, 5]], 9) }),
-      camoMolle: toon({ map: camoCanvas('#a89c78', [['#7a6c4c', 22, 16], ['#66704d', 18, 14], ['#c6b892', 14, 12], ['#3f3a2d', 30, 5]], 19, 256, 256, true) }),
+      camo: toon({ map: camoCanvas('#958a69', [['#6e6145', 22, 16], ['#5c6645', 18, 14], ['#b3a682', 12, 12], ['#3a352a', 30, 5]], 9) }),
+      camoMolle: toon({ map: camoCanvas('#958a69', [['#6e6145', 22, 16], ['#5c6645', 18, 14], ['#b3a682', 12, 12], ['#3a352a', 30, 5]], 19, 256, 256, true) }),
       camoBlk: toon({ map: camoCanvas('#2b2c2a', [['#43463f', 22, 18], ['#55584c', 12, 12], ['#171717', 30, 8]], 13) }),
       coyote: toon({ color: 0x8c7d5c }),
       coyoteDark: toon({ color: 0x6c5f45 }),
@@ -408,7 +408,11 @@ window.G = window.G || {};
 
   const Box = (w, h, d) => new T.BoxGeometry(w, h, d);
   const Cyl = (rt, rb, h, seg) => new T.CylinderGeometry(rt, rb, h, seg || 8, 1);
-  const Cap = (r, len, cs, rs) => new T.CapsuleGeometry(r, len, cs || 2, rs || 8);
+  const Cap = (r, len, cs, rs) => { // capsule with UV v remapped linearly along height (default lathe UVs squash the body)
+    const g = new T.CapsuleGeometry(r, len, cs || 2, rs || 8), P = g.attributes.position, U = g.attributes.uv, h = len + 2 * r;
+    for (let i = 0; i < P.count; i++) U.setY(i, (P.getY(i) + h / 2) / h);
+    return g;
+  };
   const Sph = (r, ws, hs, ts, tl) => new T.SphereGeometry(r, ws || 10, hs || 7, 0, TAU, ts || 0, tl === undefined ? PI : tl);
 
   /* ------------------------------------------------------------------ skeleton */
@@ -441,16 +445,12 @@ window.G = window.G || {};
   function buildHero() {
     const m = mats(), B = skeleton(HERO), b = new Builder();
     // --- pelvis / jeans top
-    b.add(B.hips, Cyl(0.185, 0.195, 0.22, 10), m.jeans, [0, 0.0, 0], null, [1, 1, 0.74]);
-    b.add(B.hips, Cyl(0.188, 0.188, 0.04, 10), m.jeansDark, [0, 0.1, 0], null, [1, 1, 0.76]); // waistband
+    b.add(B.hips, Cyl(0.18, 0.195, 0.22, 10), m.jeans, [0, 0.0, 0], null, [1, 1, 0.7]);
     // --- torso (tank top)
-    const torso = new T.Mesh(Cyl(0.205, 0.178, 0.47, 12), [m.torso, m.sleeveU, m.tank]);
-    torso.position.y = 0.22; torso.scale.z = 0.63; torso.castShadow = true; B.spine.add(torso);
+    const torso = new T.Mesh(Cyl(0.205, 0.19, 0.48, 12), [m.torso, m.sleeveU, m.tank]);
+    torso.position.y = 0.215; torso.scale.z = 0.68; torso.castShadow = true; B.spine.add(torso);
     // pecs / shoulder line rounding (skin with tattoos)
-    b.add(B.spine, Sph(0.205, 12, 5, 0, PI / 2), m.sleeveU, [0, 0.452, 0], null, [1, 0.32, 0.63]);
-    // tank top slight bulge for chest
-    b.add(B.spine, Sph(0.11, 8, 6), m.tank, [-0.08, 0.24, -0.06], null, [1, 1.1, 0.6]);
-    b.add(B.spine, Sph(0.11, 8, 6), m.tank, [0.08, 0.24, -0.06], null, [1, 1.1, 0.6]);
+    b.add(B.spine, Sph(0.205, 12, 5, 0, PI / 2), m.sleeveU, [0, 0.452, 0], null, [1, 0.32, 0.68]);
     // balaclava neck gaiter (flares onto the shoulders)
     b.add(B.spine, Cyl(0.078, 0.125, 0.16, 10), m.black, [0, 0.52, 0.0], null, [1, 1, 0.85]);
     // --- head
@@ -535,7 +535,7 @@ window.G = window.G || {};
     b.add(B.spine, Box(0.18, 0.1, 0.05), m.oliveDark, [0, 0.16, 0.215]);
     // high collar + hood bunched behind the neck
     b.add(B.spine, Cyl(0.105, 0.135, 0.13, 10), m.olive, [0, 0.555, 0], null, [1, 1, 0.9]);
-    b.add(B.spine, Sph(0.15, 10, 6), m.oliveSeam, [0, 0.58, 0.085], null, [1.1, 0.65, 0.6]);
+    b.add(B.spine, Sph(0.13, 10, 6), m.oliveSeam, [0, 0.57, 0.08], null, [1.05, 0.6, 0.55]);
     // head: balaclava + helmet
     b.add(B.neck, Sph(0.118, 10, 8), m.black, [0, 0.14, -0.005], null, [0.95, 1.12, 1.02]);
     b.add(B.neck, Sph(0.145, 12, 6, 0, PI * 0.52), m.camo, [0, 0.165, 0.005], null, [1, 0.95, 1.08]);
@@ -548,12 +548,13 @@ window.G = window.G || {};
     }
     b.add(B.neck, Box(0.075, 0.06, 0.04), m.gear, [0, 0.235, -0.15], [-0.3, 0, 0]);       // NVG shroud
     b.add(B.neck, Box(0.05, 0.04, 0.05), m.gear, [0, 0.215, -0.185]);                      // mount arm
+    for (const sx of [-1, 1]) { const tube = Cyl(0.024, 0.026, 0.1, 8); tube.rotateX(-0.5); b.add(B.neck, tube, m.gear, [sx * 0.033, 0.275, -0.135]); }
     b.add(B.neck, Box(0.11, 0.07, 0.05), m.coyote, [0, 0.17, 0.155]);                      // counterweight/battery
     b.add(B.neck, Cyl(0.014, 0.014, 0.04, 6), m.gear, [0.05, 0.31, 0.03]);                 // strobe
     // arms
     for (const s of ['L', 'R']) {
       const sh = B['sh' + s], el = B['el' + s];
-      b.add(sh, Sph(0.09, 9, 6), m.olive, [0, -0.02, 0]);
+      b.add(sh, Sph(0.082, 9, 6), m.olive, [0, -0.03, 0]);
       b.add(sh, Cap(0.074, 0.17, 3, 9), m.olive, [0, -0.15, 0]);
       b.add(el, Cap(0.066, 0.18, 3, 9), m.olive, [0, -0.13, 0]);
       b.add(el, Cyl(0.07, 0.07, 0.04, 9), m.oliveDark, [0, -0.25, 0]);                     // cuff

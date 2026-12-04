@@ -52,7 +52,7 @@ window.G = window.G || {};
   POOLS.railway.solid = ['containers', 'lada', 'kvass'];
 
   // ------------------------------------------------------------------ physics constants (shared with validator)
-  const PHYS = { g: 22.76, vj: 8.53, roll: 0.6, shift: 0.18, h: 1.8, hRoll: 0.9 }; // apex 1.6m, airtime 0.75s
+  const PHYS = { g: 26, gFall: 32.5, vj: 9.4, roll: 0.6, shift: 0.16, h: 1.8, hRoll: 0.9 }; // matches core: apex ~1.7m, airtime ~0.68s
   const speedFor = (d) => 12 + 18 * clamp(d, 0, 1);
 
   // ------------------------------------------------------------------ pattern generator
@@ -64,8 +64,8 @@ window.G = window.G || {};
     for (let i = 0; i < n; i++) addCoin(P, lane, z0 - i * step, y);
   }
   function coinArc(P, lane, zNear, len) { // coins following a jump arc centred on the obstacle
-    const zc = zNear - len / 2, zj = zc + P.V * 0.375, n = 7;
-    for (let k = 0; k <= n; k++) { const t = 0.75 * k / n, u = t / 0.75; addCoin(P, lane, zj - P.V * t, 0.75 + 6.4 * u * (1 - u)); }
+    const zc = zNear - len / 2, zj = zc + P.V * 0.36, n = 7;
+    for (let k = 0; k <= n; k++) { const t = 0.68 * k / n, u = t / 0.68; addCoin(P, lane, zj - P.V * t, 0.75 + 6.6 * u * (1 - u)); }
   }
   function cellKind(t) { if (!t) return null; return DEF[t].col[0].kind; }
 
@@ -347,7 +347,7 @@ window.G = window.G || {};
     function step(s, i) {
       let y = s.y, vy = s.vy;
       const py = y;
-      if (!s.gr) { y += vy * dt - 0.5 * g * dt * dt; vy -= g * dt; }
+      if (!s.gr) { const gg = vy > 0 ? g : PHYS.gFall; y += vy * dt - 0.5 * gg * dt * dt; vy -= gg * dt; }
       const r = Math.max(0, s.r - 1); let sh = Math.max(0, s.s - 1); const f = sh > 0 ? s.f : -1;
       const h = r > 0 ? PHYS.hRoll : PHYS.h;
       let support = 0;

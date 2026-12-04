@@ -106,7 +106,7 @@ window.G = window.G || {};
     '#dv-hud .dv-tl{position:absolute;top:calc(10px + var(--sat));left:calc(10px + var(--sal));display:flex;flex-direction:column;align-items:flex-start;gap:8px}',
     '#dv-hud .dv-tr{position:absolute;top:calc(10px + var(--sat));right:calc(10px + var(--sar));display:flex;flex-direction:column;align-items:flex-end;gap:8px}',
     '.dv-pausebtn{width:52px;height:52px;min-height:52px;font-size:26px;border-radius:10px}',
-    '.dv-odo{position:relative;display:flex;padding:5px 6px 6px;border-radius:6px;',
+    '.dv-odo{position:relative;display:flex;margin-top:12px;padding:5px 6px 6px;border-radius:6px;',
     'background:radial-gradient(circle at 15% 80%,rgba(138,75,42,.85),transparent 35%),radial-gradient(circle at 90% 20%,rgba(138,75,42,.7),transparent 30%),linear-gradient(180deg,#6e6d68,#4a4844 60%,#3a3936);',
     'box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -2px 0 rgba(0,0,0,.4),0 4px 10px rgba(0,0,0,.5)}',
     '.dv-odo::before{content:"ОЧКИ";position:absolute;top:-13px;right:4px;font-size:11px;letter-spacing:.2em;color:#efeae0;text-shadow:0 1px 2px #000}',

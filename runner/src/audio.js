@@ -235,9 +235,9 @@ G.Audio = (function () {
         wet = keep(c.createGain());
       leadIn.connect(out); leadIn.connect(echo); echo.connect(echoLp); echoLp.connect(fb); fb.connect(echo); echoLp.connect(wet); wet.connect(out);
       fb.gain.value = 0.32; wet.gain.value = 0.3;
-      T.bpm = 132; T.step = 0; T.next = 0; T.sec = 'intro'; T.leadOn = true; T.wave = 'pulse'; T.secCount = 0;
+      T.bpm = 136; T.step = 0; T.next = 0; T.sec = 'intro'; T.leadOn = true; T.wave = 'pulse'; T.secCount = 0;
       T.setTempo = function (bpm, t) { T.bpm = bpm; echo.delayTime.setTargetAtTime(0.75 * 60 / bpm, t, 0.1); };
-      T.setTempo(132, c.currentTime);
+      T.setTempo(136, c.currentTime);
       T.newSection = function () {
         var prev = T.sec, opts = NEXT[prev], nx = rnd(opts);
         if (T.secCount > 0 && T.secCount % 5 === 0 && prev !== 'brk') nx = 'brk';
@@ -339,7 +339,7 @@ G.Audio = (function () {
 
     T.scheduleUntil = function (until, inten) {
       while (T.next < until) {
-        var bpm = T.kind === 'run' ? 132 * (1 + 0.12 * inten) : T.bpm;
+        var bpm = T.kind === 'run' ? 136 * (1 + 0.12 * inten) : T.bpm;
         if (Math.abs(bpm - T.bpm) > 0.05) T.setTempo(bpm, T.next);
         var sd = 60 / T.bpm / 4;
         if ((T.step & 127) === 0 && T.step > 0) T.newSection();
@@ -547,6 +547,11 @@ G.Audio = (function () {
     },
     unlock: function () {
       try {
+        if (!ctx) { // avoid creating a context before any real user gesture (Chrome logs an autoplay warning)
+          var ua = navigator.userActivation, ap = navigator.getAutoplayPolicy;
+          var allowed = false; try { allowed = ap && ap.call(navigator, 'audiocontext') === 'allowed'; } catch (e) { }
+          if (ua && !ua.hasBeenActive && !allowed) return;
+        }
         if (!ensureCtx()) return;
         if (!unlocked) { // iOS: play a silent buffer inside the gesture
           var b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0);
