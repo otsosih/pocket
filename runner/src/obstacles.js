@@ -312,7 +312,7 @@ window.G = window.G || {};
   function validate(P, V) {
     const length = P.length != null ? P.length : -P.z;
     const items = P.items;
-    const dz = Math.max(0.45, V / 30), dt = dz / V, n = Math.ceil(length / dz) + 1;
+    const dz = Math.max(0.6, V / 20), dt = dz / V, n = Math.ceil(length / dz) + 1;
     const mk = (v) => [0, 1, 2].map(() => new Float32Array(n).fill(v));
     const solid = mk(0), ramp = mk(-1), low = mk(0), ovMin = mk(99), ovMax = mk(-1);
     const sl = (z) => Math.floor(-z / dz);
