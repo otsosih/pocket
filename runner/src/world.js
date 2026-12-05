@@ -7,11 +7,20 @@ const G = window.G = window.G || {};
 const T = THREE;
 
 const CHUNK = 40;          // chunk length (m)
-const ZLEN = 480;          // zone length (m)
 const SPAWN_FAR = 205;     // build chunks up to this distance ahead
 const KILL_NEAR = 14;      // recycle when far edge passes this z
-const ZSEQ = ['yards', 'garages', 'yards', 'market', 'railway', 'yards', 'garages', 'market', 'railway'];
-const zoneOf = d => ZSEQ[Math.floor(Math.max(0, d) / ZLEN) % ZSEQ.length];
+// zone schedule: yards (first 360 m) → prospekt → garages → market → railway → prospekt → yards → … (440 m each)
+const Z0 = 360, ZLEN = 440;
+const ZCYC = ['prospekt', 'garages', 'market', 'railway', 'prospekt', 'yards'];
+let zoneShift = 0;         // ?start=<zone> shifts the schedule so the run begins in that zone
+const zoneOf = d => { d = Math.max(0, d) + zoneShift; return d < Z0 ? 'yards' : ZCYC[Math.floor((d - Z0) / ZLEN) % ZCYC.length]; };
+const zoneLeftAt = d => { d = Math.max(0, d) + zoneShift; return d < Z0 ? Z0 - d : ZLEN - ((d - Z0) % ZLEN); };
+function setStart(z) {
+  zoneShift = 0;
+  if (!z || z === 'yards') return;
+  const i = ZCYC.indexOf(z); if (i >= 0) zoneShift = Z0 + i * ZLEN;
+}
+try { if (typeof location !== 'undefined') setStart(new URLSearchParams(location.search).get('start')); } catch (e) { /* ignore */ }
 
 /* ---------------- utils ---------------- */
 function RNG(seed) {
