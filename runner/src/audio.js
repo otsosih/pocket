@@ -652,7 +652,7 @@ G.Audio = (function () {
     var v = o.vol, n = 26;
     for (var i = 0; i < n; i++) {
       var dt = Math.pow(Math.random(), 1.6) * 0.8, f = 700 + Math.random() * 1100;
-      nb(c, t + dt, 'bandpass', f, 1.4, 0.03 + Math.random() * 0.03, (0.14 + Math.random() * 0.12) * v * (1 - dt), 0.003);
+      nb(c, t + dt, 'bandpass', f, 1.4, 0.03 + Math.random() * 0.03, (0.25 + Math.random() * 0.2) * v * (1 - dt), 0.003);
     }
     thud(c, t, 140, 80, 0.06, 0.12 * v);
   };
@@ -671,7 +671,7 @@ G.Audio = (function () {
   };
   SFX.can = function (c, t, o) {
     var v = o.vol, p = P(o) * jit(0.05);
-    partials(c, t, [[1240 * p, 1, 0.18], [2870 * p, 0.7, 0.12], [4130 * p, 0.45, 0.08], [6020 * p, 0.25, 0.05]], 0.09 * v);
+    partials(c, t, [[1240 * p, 1, 0.18], [2870 * p, 0.7, 0.12], [4130 * p, 0.45, 0.08], [6020 * p, 0.25, 0.05]], 0.13 * v);
     nb(c, t, 'highpass', 3000, 0.7, 0.02, 0.2 * v, 0.001);
     for (var i = 0; i < 5; i++) { // rolling / bouncing ticks
       var st = t + 0.16 + i * (0.09 - i * 0.008);
@@ -712,8 +712,8 @@ G.Audio = (function () {
   SFX.cat = function (c, t, o) {
     var v = o.vol, d = 0.55;
     var n = noiseSrc(c, t, d), hp = filt(c, 'highpass', 2600), bp = filt(c, 'bandpass', 5200, 0.8), g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4 * v, t + 0.06);
-    g.gain.setValueAtTime(0.4 * v, t + 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22 * v, t + 0.06);
+    g.gain.setValueAtTime(0.22 * v, t + 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
     var am = c.createGain(); am.gain.value = 0.75; var lfo = osc(c, 'sine', 23, t, d), lg = c.createGain(); lg.gain.value = 0.25; lfo.connect(lg); lg.connect(am.gain);
     n.connect(hp); hp.connect(bp); bp.connect(am); am.connect(g); g.connect(sfxBus);
     tone(c, 'sawtooth', t + 0.02, 520, 0.12, 0.03 * v, 380, 1500); // tiny snarl
@@ -734,8 +734,8 @@ G.Audio = (function () {
     var wg = c.createGain(); wg.gain.setValueAtTime(0.0001, t); wg.gain.exponentialRampToValueAtTime(0.07 * v, t + 0.08); wg.gain.exponentialRampToValueAtTime(0.004, t + L);
     w.connect(wg); wg.connect(sfxBus);
     nb(c, t, 'bandpass', 1200, 1, L, 0.22 * v, 0.05, false, 4000); // rocket hiss
-    thud(c, t + L, 85, 30, 0.45, 0.6 * v); // bang
-    nb(c, t + L, 'lowpass', 900, 0.8, 0.35, 0.4 * v, 0.002);
+    thud(c, t + L, 85, 30, 0.45, 0.4 * v); // bang
+    nb(c, t + L, 'lowpass', 900, 0.8, 0.35, 0.25 * v, 0.002);
     for (var i = 0; i < 38; i++) { // crackle
       var st = t + L + 0.12 + Math.random() * 0.9;
       nb(c, st, 'highpass', 2500 + Math.random() * 4000, 0.8, 0.012, (0.12 + Math.random() * 0.15) * v, 0.0008);
@@ -878,9 +878,10 @@ G.Audio = (function () {
     return L;
   };
   // build a loop instance on context c into dest; returns {name, gain, impl}
+  var LOOP_LVL = { skateRoll: 0.45, grind: 0.7, wind: 0.5, tramIdle: 0.6 };
   function makeLoop(name, c, dest, o) {
     var gain = c.createGain(), t = c.currentTime;
-    gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(1, t + 0.08); gain.connect(dest);
+    gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(LOOP_LVL[name] || 1, t + 0.08); gain.connect(dest);
     var impl = LOOPS[name](c, gain); impl.set(o || {}, t);
     return { name: name, gain: gain, impl: impl, lastSet: 0 };
   }
@@ -1031,7 +1032,7 @@ G.Audio = (function () {
         var Lp = makeLoop(name, oc, bus, (steps && steps[0] && steps[0][1]) || {});
         (steps || []).forEach(function (st) { try { Lp.impl.set(st[1], st[0]); } catch (e) { } });
         if (Lp.impl.tick) Lp.impl.tick(seconds - 0.4);
-        var g = Lp.gain.gain; g.setValueAtTime(1, seconds - 0.3); g.exponentialRampToValueAtTime(0.0001, seconds - 0.15);
+        var g = Lp.gain.gain; g.setValueAtTime(LOOP_LVL[name] || 1, seconds - 0.3); g.exponentialRampToValueAtTime(0.0001, seconds - 0.15);
       });
     }
   };
