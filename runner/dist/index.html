@@ -7988,17 +7988,15 @@ function spawnPattern() {
     }
   }
   spawnZ -= Math.max(10, pat.length || 30);
-  // collectible letters (word hunt)
-  if (S.mode === 'play' && S.dist + (-spawnZ) > S.nextLetterAt) {
+  // collectible letters (word hunt): Meta decides when (non-null = spawn now)
+  if (S.mode === 'play' && M() && M().nextLetter) {
     const ch = call(M(), 'nextLetter');
-    S.nextLetterAt += 600;
     if (ch) {
       const z = spawnZ + 6;
       const lanes = [-1, 0, 1].sort(() => Math.random() - 0.5);
-      for (const l of lanes) if (laneFree(l, z, 4)) {
-        const obj = makeLetter(ch); const y = 1.1; obj.position.set(LANES[l + 1], y, z); scene.add(obj);
-        items.push({ kind: 'letter', obj, z, x: LANES[l + 1], y, lane: l, ch }); break;
-      }
+      let l = lanes.find(l => laneFree(l, z, 4)); if (l === undefined) l = lanes[0];
+      const obj = makeLetter(ch); const y = 1.1; obj.position.set(LANES[l + 1], y, z); scene.add(obj);
+      items.push({ kind: 'letter', obj, z, x: LANES[l + 1], y, lane: l, ch });
     }
   }
 }
