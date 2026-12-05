@@ -2,7 +2,7 @@
 """Inline vendor/three.min.js + src/*.js into a single offline HTML: dist/dvory.html"""
 import pathlib
 R = pathlib.Path(__file__).parent
-order = ['audio.js','ui.js','chars.js','world.js','obstacles.js','core.js']
+order = ['bus.js','audio.js','meta.js','ui.js','chars.js','skate.js','world.js','obstacles.js','fx.js','core.js']
 scripts = [(R/'vendor'/'three.min.js').read_text()]
 for f in order:
     p = R/'src'/f
