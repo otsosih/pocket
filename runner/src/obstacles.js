@@ -70,36 +70,61 @@ window.G = window.G || {};
   POOLS.railway.mover = ['elektrichka_moving'];
 
   // ------------------------------------------------------------------ physics constants (shared with validator)
-  const PHYS = { g: 26, gFall: 32.5, vj: 9.4, roll: 0.6, shift: 0.16, h: 1.8, hRoll: 0.9 }; // matches core: apex ~1.7m, airtime ~0.68s
+  // matches core: apex ~1.7m, airtime ~0.68s; spring vy 15 (apex ~4.3 m); launch = 5 s flight at y≈8
+  const PHYS = { g: 26, gFall: 32.5, vj: 9.4, vSpring: 15, roll: 0.6, shift: 0.16, h: 1.8, hRoll: 0.9, flyT: 5.0, flyY: 8 };
   // matches core: speed = 13 + 17(1 - e^(-dist/2600)), difficulty = dist/6000; live speed used when available
   const speedFor = (d) => {
     const v = 13 + 17 * (1 - Math.exp(-clamp(d, 0, 1) * 6000 / 2600));
     const live = G.state && +G.state.speed > 0 ? +G.state.speed * 1.04 : 0;
     return Math.max(v, live);
   };
+  const ROOF = 3.0; // tram / trolleybus / elektrichka / kiosk roof height (ramp top)
+
+  // ------------------------------------------------------------------ run state (power-ups / launch pacing across patterns)
+  const RUN = { sincePower: 0, nextPower: 150, sinceLaunch: 0, nextLaunch: 650, lastD: 0, lastDist: 0 };
+  function resetRun() { RUN.sincePower = 0; RUN.nextPower = R(130, 190); RUN.sinceLaunch = 0; RUN.nextLaunch = R(560, 760); }
+  function syncRun(d) {
+    const dist = G.state && isFinite(+G.state.dist) ? +G.state.dist : null;
+    if (RUN.lastD > d + 0.004 || (dist != null && dist < RUN.lastDist - 30)) resetRun();
+    RUN.lastD = d; if (dist != null) RUN.lastDist = dist;
+  }
+  resetRun();
 
   // ------------------------------------------------------------------ pattern generator
+  // internal coin y = coin CENTRE height (finalize converts to surface height: y - 0.8)
   function rowGap(P) { return P.V * (1.05 - 0.25 * P.d) + 1.5; }
-  function addOb(P, type, lane, z) { P.items.push({ type, lane, z }); }
-  function addCoin(P, lane, z, y) { P.items.push({ coin: true, lane, z, y: y == null ? 1.0 : y }); P.coinCount++; }
+  function addOb(P, type, lane, z, extra) {
+    const it = Object.assign({ type, lane, z }, extra || {}); P.items.push(it);
+    for (const c of DEF[type].col) if (c.kind === 'spring' || c.kind === 'launch') P.hasHelper = true;
+    return it;
+  }
+  function addCoin(P, lane, z, y) { P.items.push({ coin: true, lane, z, y: y == null ? 1.0 : y }); }
   function coinLine(P, lane, z0, z1, y, step) {
-    step = step || 2.4; const n = Math.max(1, Math.floor((z0 - z1) / step) + 1);
+    step = step || 2.3; const n = Math.max(1, Math.floor((z0 - z1) / step) + 1);
     for (let i = 0; i < n; i++) addCoin(P, lane, z0 - i * step, y);
   }
-  function coinArc(P, lane, zNear, len) { // coins following a jump arc centred on the obstacle
-    const zc = zNear - len / 2, zj = zc + P.V * 0.36, n = 7;
-    for (let k = 0; k <= n; k++) { const t = 0.68 * k / n, u = t / 0.68; addCoin(P, lane, zj - P.V * t, 0.75 + 6.6 * u * (1 - u)); }
+  function coinArc(P, lane, zNear, len, base) { // coins following a jump arc centred on the obstacle
+    const zc = zNear - len / 2, zj = zc + P.V * 0.34, n = 7; base = base || 0;
+    for (let k = 0; k <= n; k++) { const t = 0.68 * k / n, u = t / 0.68; addCoin(P, lane, zj - P.V * t, base + 0.85 + 6.6 * u * (1 - u)); }
+  }
+  function coinZig(P, z0, z1, lane0) { // diagonal zigzag across the three lanes
+    let l = lane0 == null ? RI(0, 2) : lane0, dir = l === 2 ? -1 : 1, k = 0;
+    for (let z = z0; z > z1; z -= 2.3) { addCoin(P, l - 1, z, 1.0); if (++k % 3 === 0) { if (l + dir < 0 || l + dir > 2) dir = -dir; l += dir; } }
   }
   function cellKind(t) { if (!t) return null; return DEF[t].col[0].kind; }
+  function topOf(t) { let m = 0; for (const c of DEF[t].col) if (c.kind === 'solid' || c.kind === 'ramp') m = Math.max(m, c.max[1]); return m; }
+  function laneOk(type, l) { const a = DEF[type].lanes; return !a || a.indexOf(l) >= 0; }
 
   function coinsForRow(P, cells, z, maxLen) {
-    if (!chance(0.8)) return;
     const cand = [0, 1, 2].filter((l) => cellKind(cells[l]) !== 'solid');
     if (!cand.length) return;
     const l = pick(cand), k = cellKind(cells[l]);
     if (k === 'low') coinArc(P, l - 1, z, DEF[cells[l]].len);
-    else if (k === 'overhead') coinLine(P, l - 1, z + 3, z - maxLen - 2, 0.5, 2.2);
+    else if (k === 'overhead') coinLine(P, l - 1, z + 3, z - maxLen - 2, 0.55, 2.2);
     else coinLine(P, l - 1, z + 5, z - maxLen - 4, 1.0);
+    // second lane: arc over a low obstacle as a bonus
+    const l2 = [0, 1, 2].find((q) => q !== l && cellKind(cells[q]) === 'low');
+    if (l2 != null && chance(0.5)) coinArc(P, l2 - 1, z, DEF[cells[l2]].len);
   }
 
   function placeRow(P, cells, gapMul) {
@@ -124,6 +149,38 @@ window.G = window.G || {};
     return cells;
   }
 
+  // sparse ground obstacles in lane l between zA and zB (zA > zB), with coins
+  function groundLane(P, l, zA, zB, dens) {
+    let z = zA - R(3, 8), coins = 0;
+    while (z > zB + 4) {
+      if (chance(dens)) {
+        const t = chance(0.5) ? pick(P.pool.low) : chance(0.6) ? pick(P.pool.over) : pick(P.pool.stumble);
+        addOb(P, t, l - 1, z);
+        if (cellKind(t) === 'low' && chance(0.7)) coinArc(P, l - 1, z, DEF[t].len);
+        else if (cellKind(t) === 'overhead' && chance(0.6)) coinLine(P, l - 1, z + 2.5, z - 3, 0.55, 2.2);
+        z -= DEF[t].len + rowGap(P) * R(0.8, 1.2);
+      } else { if (coins < 2 && chance(0.6)) { coinLine(P, l - 1, z, Math.max(zB + 3, z - 12), 1.0); coins++; } z -= rowGap(P) * 0.7; }
+    }
+  }
+
+  // a run of roof vehicles in lane l from zStart: jumpable gaps, roof coin lines, arcs over the gaps. Returns the far end z.
+  function roofRun(P, l, zStart, types, coins) {
+    let z = zStart;
+    types.forEach((t, k) => {
+      const len = DEF[t].len, top = topOf(t);
+      if (k > 0) {
+        const gap = clamp(P.V * R(0.2, 0.34), 2.6, 8.5);
+        if (coins) coinArc(P, l - 1, z + 0.3, gap - 0.6, top);
+        z -= gap;
+      }
+      addOb(P, t, l - 1, z);
+      if (coins) coinLine(P, l - 1, z - 0.8, z - len + 1.2, top + 0.9, 2.3);
+      z -= len;
+    });
+    return z;
+  }
+  function vehicles(P, n, kinds) { const out = []; for (let i = 0; i < n; i++) out.push(pickW(kinds)); return out; }
+
   const SEG = {
     rows(P) { const n = 1 + RI(0, Math.round(1 + 2 * P.d)); for (let i = 0; i < n; i++) placeRow(P, randomRowCells(P)); },
     zigzag(P) {
@@ -137,7 +194,7 @@ window.G = window.G || {};
         const z = P.z; let maxLen = 0;
         cells.forEach((t, li) => { if (t) { addOb(P, t, li - 1, z); maxLen = Math.max(maxLen, DEF[t].len); } });
         if (cells[gap] && cellKind(cells[gap]) === 'low') coinArc(P, gap - 1, z, DEF[cells[gap]].len);
-        else coinLine(P, gap - 1, z + 2, z - maxLen - 1, 1.0);
+        else coinLine(P, gap - 1, z + 4, z - maxLen - 2, 1.0);
         P.z = z - maxLen - rowGap(P) * 0.85;
         if (gap + dir < 0 || gap + dir > 2) dir = -dir;
         gap += dir;
@@ -152,7 +209,8 @@ window.G = window.G || {};
           cells = [0, 1, 2].map(() => (chance(0.5) ? pick(P.pool.low) : pick(P.pool.over)));
           if (P.d > 0.5 && chance(0.5)) cells[RI(0, 2)] = pick(P.pool.solid);
         }
-        placeRow(P, cells);
+        const z = P.z; placeRow(P, cells);
+        if (cellKind(cells[0]) === 'low' && cells[0] === cells[2] && chance(0.6)) { const l = RI(0, 2); if (l !== 1) coinArc(P, l - 1, z, DEF[cells[l]].len); }
       }
     },
     soft(P) {
@@ -164,43 +222,34 @@ window.G = window.G || {};
         const z = P.z; let maxLen = 0;
         cells.forEach((t, li) => { if (t) { addOb(P, t, li - 1, z); maxLen = Math.max(maxLen, DEF[t].len); } });
         const l = cells.findIndex((c) => c && cellKind(c) === 'stumble');
-        if (l >= 0) coinLine(P, l - 1, z + 4, z - maxLen - 2, 1.0, 2.0);
+        if (l >= 0) coinArc(P, l - 1, z, maxLen);
         P.z = z - maxLen - rowGap(P) * 0.8;
       }
     },
+    // railway: parked elektrichka cars; ramp or mattress to the roofs
     trains(P) {
       const d = P.d; let nT = 1;
-      if (d > 0.2 && chance(0.4 + 0.4 * d)) nT = 2;
-      if (d > 0.55 && chance(0.35)) nT = 3;
+      if (d > 0.1 && chance(0.4 + 0.4 * d)) nT = 2;
+      if (d > 0.45 && chance(0.35)) nT = 3;
       const lanes = [0, 1, 2].sort(() => rnd() - 0.5).slice(0, nT);
-      const rampLane = nT === 3 || chance(0.75) ? pick(lanes) : -1;
+      const rampLane = nT === 3 || chance(0.85) ? pick(lanes) : -1;
+      const access = chance(0.7) ? 'ramp' : 'mattress';
       const z0 = P.z; let far = z0;
       for (const l of lanes) {
-        let zs = z0 - 7 - (l === rampLane ? 0 : R(0, 8));
-        if (l === rampLane) addOb(P, 'ramp', l - 1, z0);
-        const cars = chance(0.45) ? 2 : 1;
-        for (let c = 0; c < cars; c++) { addOb(P, 'elektrichka', l - 1, zs); zs -= 16.4; }
-        if (l === rampLane) { coinLine(P, l - 1, z0 - 1, z0 - 6, null, 1.7); P.items.slice(-4).forEach((it, i) => { it.y = 0.9 + (i + 0.5) * 0.5; }); coinLine(P, l - 1, z0 - 9, zs + 3, 3.9, 2.6); }
-        far = Math.min(far, zs + 16.4 - 16);
+        let zs = z0 - (l === rampLane ? 0 : R(2, 10));
+        if (l === rampLane) zs = access === 'ramp' ? rampUp(P, l, z0) : bounceUp(P, l, z0);
+        zs = roofRun(P, l, zs, vehicles(P, chance(0.5) ? 2 : 1, { elektrichka: 1 }), l === rampLane || chance(0.5));
+        far = Math.min(far, zs);
       }
-      // ground lanes beside trains: sparse lows/overheads
-      for (let l = 0; l < 3; l++) {
-        if (lanes.includes(l)) continue;
-        let z = z0 - R(4, 10); let addedCoins = false;
-        while (z > far + 6) {
-          if (chance(0.35 + 0.5 * d)) { const t = chance(0.55) ? pick(P.pool.low) : (chance(0.5) ? pick(P.pool.over) : pick(P.pool.stumble)); addOb(P, t, l - 1, z); if (!addedCoins && cellKind(t) === 'low') { coinArc(P, l - 1, z, DEF[t].len); addedCoins = true; } z -= DEF[t].len; }
-          else if (!addedCoins) { coinLine(P, l - 1, z, z - 10, 1.0); addedCoins = true; }
-          z -= rowGap(P);
-        }
-      }
+      for (let l = 0; l < 3; l++) if (!lanes.includes(l)) groundLane(P, l, z0, far, 0.35 + 0.5 * d);
       P.z = far - P.V * 0.6 - 2; // room to drop off the roofs
     },
     kiosks(P) {
       const L = RI(0, 2), n = 3 + RI(0, 2);
-      addOb(P, 'ramp', L - 1, P.z);
-      let z = P.z - 7; const zk0 = z;
+      let z = chance(0.65) ? rampUp(P, L, P.z) : bounceUp(P, L, P.z);
+      const zk0 = z;
       for (let i = 0; i < n; i++) { addOb(P, 'kiosk', L - 1, z); z -= 3.2 + 0.4; }
-      coinLine(P, L - 1, zk0 - 0.5, z + 1, 3.9, 2.4);
+      coinLine(P, L - 1, zk0 - 0.5, z + 1, ROOF + 0.9, 2.3);
       const end = z;
       for (let l = 0; l < 3; l++) {
         if (l === L) continue;
@@ -208,14 +257,73 @@ window.G = window.G || {};
         const blockLane = P.d > 0.45 && chance(0.5);
         while (zz > end + 3) {
           if (blockLane && chance(0.6)) { const t = pick(['kiosk', 'kvass', 'containers']); addOb(P, t, l - 1, zz); zz -= DEF[t].len + R(2, 6); }
-          else if (chance(0.3 + 0.4 * P.d)) { const t = chance(0.6) ? pick(P.pool.low) : pick(P.pool.over); addOb(P, t, l - 1, zz); zz -= DEF[t].len + rowGap(P); }
+          else if (chance(0.3 + 0.4 * P.d)) { const t = chance(0.6) ? pick(P.pool.low) : pick(P.pool.over); addOb(P, t, l - 1, zz); if (cellKind(t) === 'low') coinArc(P, l - 1, zz, DEF[t].len); zz -= DEF[t].len + rowGap(P); }
           else zz -= rowGap(P) * 0.6;
         }
       }
       P.z = end - P.V * 0.6 - 2;
     },
+    // prospekt: parked trams (lanes −1/+1, on the rails) + parked trolleybus (lane 0); roof routes, jumps between roofs
+    trams(P) {
+      const d = P.d;
+      const tramLanes = chance(0.4 + 0.35 * d) ? [0, 2] : [pick([0, 2])];
+      const trolley = chance(0.25 + 0.35 * d);
+      const occ = tramLanes.concat(trolley ? [1] : []);
+      const roofLane = pick(tramLanes);
+      const access = pickW(occ.length === 3 ? { ramp: 1 } : { ramp: 2.2, mattress: 1.4, lada: 1 });
+      const z0 = P.z; let far = z0;
+      for (const l of tramLanes) {
+        let zs;
+        if (l === roofLane) zs = access === 'ramp' ? rampUp(P, l, z0) : access === 'mattress' ? bounceUp(P, l, z0) : ladaUp(P, l, z0);
+        else zs = z0 - R(4, 14);
+        const n = 1 + (chance(0.35 + 0.4 * d) ? 1 : 0) + (d > 0.4 && chance(0.3) ? 1 : 0);
+        zs = roofRun(P, l, zs, vehicles(P, n, { tram_parked: 1.2, tram_parked2: 1 }), l === roofLane || chance(0.6));
+        far = Math.min(far, zs);
+      }
+      if (trolley) {
+        const zt = z0 - R(6, 16);
+        const zf = roofRun(P, 1, zt, chance(0.35) ? ['trolleybus', 'trolleybus'] : ['trolleybus'], true);
+        far = Math.min(far, zf);
+      }
+      for (let l = 0; l < 3; l++) if (!occ.includes(l)) groundLane(P, l, z0, far, 0.3 + 0.45 * d);
+      P.z = far - P.V * 0.6 - 2;
+    },
+    // grind-friendly line: long heating main / road divider with coins on top; low grindables in other lanes
+    skate(P) {
+      const L = RI(0, 2), t = P.pool.grindLong, n = 2 + RI(0, 1);
+      const z0 = P.z; let z = z0;
+      coinLine(P, L - 1, z + 4, z + 1, 1.0);
+      for (let i = 0; i < n; i++) {
+        addOb(P, t, L - 1, z);
+        coinLine(P, L - 1, z - 0.8, z - DEF[t].len + 0.8, topOf(t) + 0.85, 2.3);
+        z -= DEF[t].len;
+        const gap = R(3.5, 7); coinArc(P, L - 1, z + 0.2, gap - 0.4, topOf(t)); z -= gap;
+      }
+      const low = P.zone === 'prospekt' ? 'railing' : pick(['pipe', 'beater_low', 'concrete']);
+      for (let l = 0; l < 3; l++) {
+        if (l === L) continue;
+        for (let zz = z0 - R(2, 6); zz > z + 4; zz -= rowGap(P) * R(0.7, 1.1)) {
+          if (chance(0.55 + 0.3 * P.d)) { addOb(P, low, l - 1, zz); if (chance(0.6)) coinArc(P, l - 1, zz, DEF[low].len); }
+        }
+      }
+      P.z = z - rowGap(P) * 0.5;
+    },
+    // mattress «БАТУТ» → roofs of kiosks / trams (zone themed)
+    springRoof(P) {
+      const roofT = P.pool.roof[0];
+      let L = RI(0, 2);
+      if (!laneOk(roofT, L)) L = pick(DEF[roofT].lanes);
+      const z0 = P.z;
+      let z = bounceUp(P, L, z0);
+      if (roofT === 'kiosk') { const n = 3 + RI(0, 2); const zk = z; for (let i = 0; i < n; i++) { addOb(P, 'kiosk', L - 1, z); z -= 3.6; } coinLine(P, L - 1, zk - 0.5, z + 1, ROOF + 0.9, 2.3); }
+      else z = roofRun(P, L, z, roofT === 'elektrichka' ? ['elektrichka', 'elektrichka'] : vehicles(P, 2, { tram_parked: 1, tram_parked2: 1 }), true);
+      for (let l = 0; l < 3; l++) if (l !== L) groundLane(P, l, z0, z, 0.3 + 0.45 * P.d);
+      P.z = z - P.V * 0.6 - 2;
+    },
     mover(P) { // must be the first segment; its lane is a corridor up to the mover
-      const type = pick(P.pool.mover), m = DEF[type].move, L = RI(0, 2);
+      let type = pick(P.pool.mover);
+      if (P.d < 0.03 && type !== 'babushka') type = P.pool.mover.indexOf('babushka') >= 0 ? 'babushka' : type;
+      const m = DEF[type].move, L = DEF[type].lanes ? pick(DEF[type].lanes) : RI(0, 2);
       const Vs = P.V * 0.85;
       const corr = Obstacles.SPAWN_DIST * m / Vs + P.lead * (Vs + m) / Vs + 4;
       const zm = -corr;
@@ -230,52 +338,135 @@ window.G = window.G || {};
           const z = P.z; let maxLen = 0;
           cells.forEach((t, li) => { if (t) { addOb(P, t, li - 1, z); maxLen = Math.max(maxLen, DEF[t].len); } });
           const cl = cellKind(cells[b]) === 'low' ? b : !cells[b] ? b : -1;
-          if (cl >= 0 && chance(0.7)) { if (cells[cl]) coinArc(P, cl - 1, z, DEF[cells[cl]].len); else coinLine(P, cl - 1, z + 3, z - 6, 1.0); }
+          if (cl >= 0) { if (cells[cl]) coinArc(P, cl - 1, z, DEF[cells[cl]].len); else coinLine(P, cl - 1, z + 3, z - 8, 1.0); }
           P.z = z - maxLen - rowGap(P);
-        } else P.z -= rowGap(P) * 0.7;
+        } else { coinLine(P, pick(oth) - 1, P.z, P.z - 8, 1.0); P.z -= rowGap(P) * 0.7; }
       }
-      const it = { type, lane: L - 1, z: Math.min(P.z, zm), corridorFrom: zStart + P.lead * 0.0 };
+      const it = { type, lane: L - 1, z: Math.min(P.z, zm), corridorFrom: zStart };
       P.items.push(it);
       P.moverItem = it;
       P.z = it.z - DEF[type].len - rowGap(P) * 0.6;
     },
+    // «САЛЮТ» firework stand / rocket slide: optional 5 s flight with a sky coin trail; landing zone kept clear
+    launch(P) {
+      const V = P.V, L = RI(0, 2), type = pick(P.pool.launch);
+      const zL = P.z - R(6, 12);
+      coinLine(P, L - 1, P.z - 1, zL + 2.5, 1.0, 2.2);
+      addOb(P, type, L - 1, zL);
+      const zT = zL + (type === 'rocket' ? -2.4 : -0.2); // where the player touches it
+      // rising coins then the sky trail at y 7.2 (surface 6.4), weaving across lanes
+      for (let k = 1; k <= 4; k++) addCoin(P, L - 1, zT - V * 0.12 * k, 1.6 + k * 1.4);
+      let l = L, dir = L === 2 ? -1 : 1, seg = 0;
+      for (let z = zT - V * 0.6; z > zT - V * PHYS.flyT * 0.92; z -= 2.6) {
+        addCoin(P, l - 1, z, 7.2);
+        if (++seg % 9 === 0) { if (l + dir < 0 || l + dir > 2) dir = -dir; l += dir; }
+      }
+      // ground below for whoever skipped it
+      P.z = zL - DEF[type].len - rowGap(P) * 0.6;
+      const groundEnd = zT - V * 4.2;
+      while (P.z - 8 > groundEnd) placeRow(P, randomRowCells(P), 0.9);
+      // clear landing zone (flight ≈5 s + ~0.7 s drop)
+      P.z = Math.min(P.z, zT - V * 6.9);
+      P.landing = [zT - V * 4.2, zT - V * 6.9];
+      coinLine(P, l - 1, zT - V * 5.9, zT - V * 6.8, 1.0, 2.3);
+    },
   };
+  // roof access helpers: return the z where the first roof vehicle starts
+  function rampUp(P, l, z) {
+    addOb(P, 'ramp', l - 1, z);
+    coinLine(P, l - 1, z - 0.8, z - 6.2, null, 1.8); P.items.slice(-4).forEach((it, i) => { it.y = 1.25 + (i + 0.5) * 0.62; });
+    return z - 7;
+  }
+  function bounceUp(P, l, z) {
+    addOb(P, 'mattress', l - 1, z);
+    coinLine(P, l - 1, z + 6, z + 1.5, 1.0, 2.2);
+    for (let k = 1; k <= 5; k++) { const t = 0.1 * k; addCoin(P, l - 1, z - 1.1 - P.V * t, 0.5 + PHYS.vSpring * t - 13 * t * t + 0.9); }
+    return z - 2.2 - Math.max(2.5, P.V * 0.42);
+  }
+  function ladaUp(P, l, z) { // parked Lada as a step onto the tram roof (jump onto the bonnet, then up)
+    addOb(P, 'lada', l - 1, z);
+    coinArc(P, l - 1, z + 1.2, 2.4, 0);
+    coinLine(P, l - 1, z - 1.2, z - 3.4, 1.35 + 0.9, 2.2);
+    return z - 4.1 - clamp(P.V * 0.24, 2.6, 7);
+  }
 
   const SEG_W = {
-    yards:   { rows: 3, zigzag: 2, walls: 3, soft: 1.5, kiosks: 0.25 },
-    garages: { rows: 3, zigzag: 2.5, walls: 3, soft: 0.8 },
-    market:  { rows: 2.5, kiosks: 3, zigzag: 1.5, walls: 1, soft: 1.2 },
-    railway: { trains: 4.5, rows: 2, zigzag: 1, walls: 1, soft: 0.5 },
+    yards:   { rows: 3, zigzag: 2, walls: 3, soft: 1.2, kiosks: 0.6, skate: 1.3, springRoof: 0.7 },
+    garages: { rows: 3, zigzag: 2.5, walls: 3, soft: 0.8, skate: 1.3, kiosks: 0.4, springRoof: 0.5 },
+    market:  { rows: 2.5, kiosks: 2.5, zigzag: 1.5, walls: 1, soft: 1.2, springRoof: 1.2, skate: 0.6 },
+    railway: { trains: 4.5, rows: 2, zigzag: 1, walls: 1, soft: 0.5, springRoof: 0.8, skate: 0.6 },
+    prospekt:{ trams: 5, rows: 2, zigzag: 1.2, walls: 1.2, skate: 1, springRoof: 1.2, soft: 0.4 },
   };
-  const MOVER_P = { yards: 0.22, garages: 0.18, market: 0.2, railway: 0.25 };
+  const MOVER_P = { yards: 0.22, garages: 0.18, market: 0.2, railway: 0.3, prospekt: 0.5 };
+  const LONG_SEGS = { trams: 1, trains: 1, springRoof: 1 };
 
-  function buildPattern(d, zone) {
+  function newP(d, zone) {
     const V = speedFor(d);
-    const P = { items: [], d, V, zone, pool: POOLS[zone], coinCount: 0, lead: V * 0.75 + 3 };
+    const P = { items: [], d, V, zone, pool: POOLS[zone], lead: V * 0.75 + 3, hasHelper: false };
     P.z = -P.lead;
-    if (d > 0.12 && chance(MOVER_P[zone] * (0.5 + d))) {
-      // babushka is slow, early friendly; cars/trams only after a bit
-      SEG.mover(P);
-      if (P.moverItem.type !== 'babushka' && d < 0.25) return null;
-      P.z -= 2;
+    return P;
+  }
+  function buildPattern(d, zone, zoneLeft, wantLaunch) {
+    const P = newP(d, zone);
+    if (wantLaunch) { SEG.launch(P); P.isLaunch = true; }
+    else {
+      const moverOk = d > (zone === 'prospekt' || zone === 'railway' ? 0.03 : 0.12);
+      if (moverOk && chance(MOVER_P[zone] * (0.5 + d) * (zone === 'prospekt' ? 1.6 : 1))) {
+        SEG.mover(P);
+        if (P.moverItem.type !== 'babushka' && d < (zone === 'prospekt' || zone === 'railway' ? 0.03 : 0.25)) return null;
+        P.z -= 2;
+      }
+      const nSeg = 1 + (chance(0.5 + 0.4 * d) ? 1 : 0) + (P.moverItem ? 0 : 1);
+      for (let i = 0; i < nSeg; i++) {
+        if (i > 0 || P.moverItem) P.z -= P.V * (0.45 - 0.15 * d) + 2;
+        const w = Object.assign({}, SEG_W[zone]);
+        if (zoneLeft + P.z < 70) for (const k in LONG_SEGS) delete w[k]; // don't start long vehicle runs right at a zone border
+        SEG[pickW(w)](P);
+      }
     }
-    const nSeg = 1 + (chance(0.5 + 0.4 * d) ? 1 : 0) + (P.moverItem ? 0 : 1);
-    for (let i = 0; i < nSeg; i++) {
-      if (i > 0 || P.moverItem) P.z -= P.V * (0.45 - 0.15 * d) + 2;
-      const s = pickW(SEG_W[zone]);
-      SEG[s](P);
-    }
-    P.z -= V * 0.3 + 2;
+    P.z -= P.V * 0.3 + 2;
+    fillCoins(P);
     return P;
   }
 
-  function maybePower(P) {
-    if (!chance(0.11)) return;
-    const coins = P.items.filter((it) => it.coin && (it.y || 1) < 1.6);
-    if (coins.length < 3) return;
-    const c = coins[RI(1, coins.length - 2)];
-    c.coin = false; c.power = pickW({ magnet: 0.3, jump: 0.25, board: 0.2, x2: 0.25 }); c.y = 1.1;
-    P.coinCount--;
+  // top-up coins to ~30–36 per 100 m: lines in free stretches of lanes, sometimes zigzags
+  function fillCoins(P) {
+    const target = R(30, 36), z0 = -P.lead * 0.4, z1 = P.z + 3;
+    const blk = [[], [], []];
+    for (const it of P.items) {
+      if (!it.type) continue;
+      const def = DEF[it.type], li = it.lane + 1;
+      if (def.move) { blk[li].push([it.corridorFrom != null ? it.corridorFrom + 2 : 0, -1e9]); continue; }
+      for (const c of def.col) if (c.kind !== 'stumble' && c.kind !== 'trigger') blk[li].push([it.z + c.max[2] + 1.2, it.z + c.min[2] - 1.5]);
+    }
+    if (P.landing) for (let l = 0; l < 3; l++) blk[l].push([P.landing[0], P.landing[1]]); // landing zone: coins already placed
+    const free = (l, zA, zB) => { for (const [a, b] of blk[l]) if (a >= zB && b <= zA) return false; return true; };
+    const W = 13;
+    for (let zA = z0; zA > z1 + 3; zA -= W) {
+      const zB = Math.max(z1, zA - W);
+      let have = 0; for (const it of P.items) if (it.coin && it.z <= zA && it.z > zB) have++;
+      const want = Math.round((zA - zB) * target / 100);
+      if (have >= want - 1) continue;
+      const lanes = [0, 1, 2].filter((l) => free(l, zA, zB));
+      if (lanes.length === 3 && chance(0.3)) { coinZig(P, zA - 0.5, zB); continue; }
+      if (lanes.length) { const l = pick(lanes); coinLine(P, l - 1, zA - 0.6, zB + 0.2, 1.0, 2.3); continue; }
+      // partially free: shorter line in the lane with the most free metres
+      let best = -1, bestLen = 0, bestA = 0;
+      for (let l = 0; l < 3; l++) for (let a = zA; a > zB + 3; a -= 1.5) { let b = a; while (b > zB && free(l, a, b - 0.5)) b -= 0.5; if (a - b > bestLen) { bestLen = a - b; best = l; bestA = a; } }
+      if (best >= 0 && bestLen >= 4) coinLine(P, best - 1, bestA - 0.3, bestA - bestLen + 0.3, 1.0, 2.3);
+    }
+  }
+
+  // one power-up ≈ every 240–300 m: turns a coin (ground or roof) into a power-up
+  function placePower(P) {
+    const len = -P.z, need = RUN.nextPower - RUN.sincePower;
+    if (need > len) { RUN.sincePower += len; return; }
+    const cands = P.items.filter((it) => it.coin && it.y < 4.5 && -it.z >= need - 25 && -it.z > 8);
+    if (!cands.length) { RUN.sincePower += len; return; }
+    const roof = cands.filter((it) => it.y > 2.5);
+    const c = roof.length && chance(0.4) ? pick(roof) : cands.reduce((a, b) => (Math.abs(-a.z - need) < Math.abs(-b.z - need) ? a : b));
+    c.coin = false; c.power = pickW({ magnet: 0.3, jump: 0.25, board: 0.2, x2: 0.25 }); c.y += 0.1;
+    RUN.sincePower = len + c.z; RUN.nextPower = R(240, 300);
   }
 
   function finalize(P) {
@@ -285,15 +476,16 @@ window.G = window.G || {};
       if (it.type) o.type = it.type; else if (it.power) { o.power = it.power; o.y = +Math.max(0, it.y - 1.1).toFixed(2); } else { o.coin = true; o.y = +Math.max(0, (it.y == null ? 1 : it.y) - 0.8).toFixed(2); }
       return o;
     }), zone: P.zone };
+    if (P.isLaunch) out.launch = true;
     return out;
   }
-  function coinBlocked(P, c) { // drop coins that sit inside a solid/low/ramp volume
+  function coinBlocked(P, c) { // drop coins that sit inside a solid/low/ramp/helper volume (and duplicates)
     for (const it of P.items) {
       if (!it.type || it.lane !== c.lane) continue;
       const def = DEF[it.type];
       if (def.move) continue;
       for (const col of def.col) {
-        if (col.kind === 'stumble' || col.kind === 'overhead') continue;
+        if (col.kind === 'stumble' || col.kind === 'overhead' || col.kind === 'trigger') continue;
         const zn = it.z + col.max[2] + 0.3, zf = it.z + col.min[2] - 0.3;
         if (c.z <= zn && c.z >= zf) {
           let top = col.max[1];
@@ -302,42 +494,49 @@ window.G = window.G || {};
         }
       }
     }
+    for (const o of P.items) if (o !== c && o.coin && !o._dead && o.lane === c.lane && Math.abs(o.z - c.z) < 1.0 && Math.abs((o.y || 1) - (c.y || 1)) < 0.8) { c._dead = true; return true; }
     return false;
   }
 
   function fallback(d, zone) {
-    const V = speedFor(d);
-    const P = { items: [], d, V, zone, pool: POOLS[zone], coinCount: 0, lead: V * 0.75 + 3 };
-    P.z = -P.lead;
+    const P = newP(d, zone);
     const l = RI(0, 2);
     const cells = [null, null, null]; cells[l] = pick(P.pool.low);
     placeRow(P, cells);
     P.z -= 2;
+    fillCoins(P);
     return P;
   }
 
   function nextPattern(difficulty01, zone) {
     const d = clamp(+difficulty01 || 0, 0, 1);
     zone = POOLS[zone] ? zone : (G.World && POOLS[G.World.zone] ? G.World.zone : 'yards');
-    for (let tries = 0; tries < 12; tries++) {
-      const P = buildPattern(d, zone);
-      if (!P) continue;
-      maybePower(P);
-      if (validate(P, P.V)) return finalize(P);
+    syncRun(d);
+    const zoneLeft = G.World && G.World.zone === zone && isFinite(+G.World.zoneLeft) ? +G.World.zoneLeft : 999;
+    const wantLaunch = RUN.sinceLaunch >= RUN.nextLaunch;
+    let res = null;
+    for (let tries = 0; tries < 14 && !res; tries++) {
+      const P = buildPattern(d, zone, zoneLeft, wantLaunch && tries < 8);
+      if (P && validate(P, P.V)) res = P;
     }
-    return finalize(fallback(d, zone));
+    if (!res) res = fallback(d, zone);
+    if (res.isLaunch) { RUN.sinceLaunch = 0; RUN.nextLaunch = R(700, 900); } else RUN.sinceLaunch += -res.z;
+    placePower(res);
+    return finalize(res);
   }
 
   // ------------------------------------------------------------------ survivability validator
   // Discrete forward reachability with real jump/roll/lane-switch kinematics. Conservative:
-  // no landing on solids from a ground jump; lane switch occupies both lanes for 0.18s; movers block
-  // their whole corridor lane.
-  function validate(P, V) {
+  // no landing on solids from a ground jump; lane switch occupies both lanes for 0.16s; movers block
+  // their whole corridor lane. mode 0: springs bounce (vy 15) and launchers fly (5 s, collisions off, then drop from y 8);
+  // mode 1: springs/launchers are plain obstacles (so they are never REQUIRED). validate(P,V) checks both.
+  function validate(P, V, mode) {
+    if (mode == null) return validate(P, V, 0) && (!P.hasHelper || validate(P, V, 1));
     const length = P.length != null ? P.length : -P.z;
     const items = P.items;
     const dz = Math.max(0.6, V / 20), dt = dz / V, n = Math.ceil(length / dz) + 1;
     const mk = (v) => [0, 1, 2].map(() => new Float32Array(n).fill(v));
-    const solid = mk(0), ramp = mk(-1), low = mk(0), ovMin = mk(99), ovMax = mk(-1);
+    const solid = mk(0), ramp = mk(-1), low = mk(0), ovMin = mk(99), ovMax = mk(-1), spr = mk(-1), lau = mk(0);
     const sl = (z) => Math.floor(-z / dz);
     for (const it of items) {
       if (!it.type) continue;
@@ -352,38 +551,54 @@ window.G = window.G || {};
         const zn = it.z + c.max[2], zf = it.z + c.min[2];
         const i0 = Math.max(0, Math.floor(-zn / dz)), i1 = Math.min(n - 1, Math.floor(-zf / dz));
         for (let i = i0; i <= i1; i++) {
-          if (c.kind === 'solid') solid[li][i] = Math.max(solid[li][i], c.max[1]);
-          else if (c.kind === 'low') low[li][i] = Math.max(low[li][i], c.max[1]);
-          else if (c.kind === 'overhead') { ovMin[li][i] = Math.min(ovMin[li][i], c.min[1]); ovMax[li][i] = Math.max(ovMax[li][i], c.max[1]); }
-          else if (c.kind === 'ramp') {
+          const k = c.kind;
+          if (k === 'solid' || (k === 'launch' && mode === 1)) solid[li][i] = Math.max(solid[li][i], k === 'launch' ? 99 : c.max[1]);
+          else if (k === 'low' || (k === 'spring' && mode === 1)) low[li][i] = Math.max(low[li][i], c.max[1]);
+          else if (k === 'overhead') { ovMin[li][i] = Math.min(ovMin[li][i], c.min[1]); ovMax[li][i] = Math.max(ovMax[li][i], c.max[1]); }
+          else if (k === 'ramp') {
             const zc = -(i + 1) * dz; const t = clamp((zn - zc) / (zn - zf), 0, 1);
             ramp[li][i] = Math.max(ramp[li][i], c.min[1] + t * (c.max[1] - c.min[1]));
-          }
+          } else if (k === 'spring') spr[li][i] = Math.max(spr[li][i], c.max[1]);
+          else if (k === 'launch') lau[li][i] = 1;
         }
       }
     }
-    const g = PHYS.g, rollN = Math.ceil(PHYS.roll / dt), shiftN = Math.ceil(PHYS.shift / dt);
+    const g = PHYS.g, rollN = Math.ceil(PHYS.roll / dt), shiftN = Math.ceil(PHYS.shift / dt), flyN = Math.ceil(PHYS.flyT / dt);
     // actions (jump/roll) only matter if something is within reach ahead in any lane
     const horizon = Math.ceil(0.9 / dt), busy = new Uint8Array(n);
     let lastBusy = -1e9;
     for (let i = n - 1; i >= 0; i--) {
       let any = false;
-      for (let L = 0; L < 3; L++) if (solid[L][i] || ramp[L][i] >= 0 || low[L][i] || ovMax[L][i] > 0) any = true;
+      for (let L = 0; L < 3; L++) if (solid[L][i] || ramp[L][i] >= 0 || low[L][i] || ovMax[L][i] > 0 || spr[L][i] >= 0 || lau[L][i]) any = true;
       if (any) lastBusy = i;
       busy[i] = lastBusy - i <= horizon ? 1 : 0;
     }
     let cur = new Map();
-    const key = (s) => ((((((s.l * 4 + (s.f + 1)) * 64 + s.s) * 128 + s.r) * 4 + (s.hi ? 2 : 0) + (s.gr ? 1 : 0)) * 400 + clamp(Math.round(s.y * 8), 0, 399)) * 400 + clamp(Math.round(s.vy * 1.5) + 200, 0, 399));
+    const key = (s) => {
+      let k = (s.l * 4 + (s.f + 1)) * 64 + s.s;
+      k = k * 128 + s.r; k = k * 4 + (s.hi ? 2 : 0) + (s.gr ? 1 : 0);
+      k = k * 400 + clamp(Math.round(s.y * 8), 0, 399); k = k * 400 + clamp(Math.round(s.vy * 1.5) + 200, 0, 399);
+      return k * 256 + Math.min(255, s.fl);
+    };
     const put = (m, s) => { const k = key(s); const e = m.get(k); if (e) e.mask |= s.mask; else m.set(k, s); };
-    for (let l = 0; l < 3; l++) put(cur, { l, f: -1, s: 0, r: 0, y: 0, vy: 0, gr: true, hi: false, mask: 1 << l });
+    for (let l = 0; l < 3; l++) put(cur, { l, f: -1, s: 0, r: 0, y: 0, vy: 0, gr: true, hi: false, fl: 0, mask: 1 << l });
     function step(s, i) {
+      const r = Math.max(0, s.r - 1); const sh = Math.max(0, s.s - 1); const f = sh > 0 ? s.f : -1;
+      if (s.fl > 0) { // flying: collisions off
+        const fl = s.fl - 1;
+        return { l: s.l, f, s: sh, r: 0, y: PHYS.flyY, vy: 0, gr: false, hi: true, fl, mask: s.mask };
+      }
       let y = s.y, vy = s.vy;
       const py = y;
       if (!s.gr) { const gg = vy > 0 ? g : PHYS.gFall; y += vy * dt - 0.5 * gg * dt * dt; vy -= gg * dt; }
-      const r = Math.max(0, s.r - 1); let sh = Math.max(0, s.s - 1); const f = sh > 0 ? s.f : -1;
       const h = r > 0 ? PHYS.hRoll : PHYS.h;
       let support = 0;
       const lanes = f >= 0 ? [s.l, f] : [s.l];
+      for (let k = 0; k < lanes.length; k++) {
+        const L = lanes[k];
+        if (lau[L][i] && y < 4.6) return { l: s.l, f, s: sh, r: 0, y: PHYS.flyY, vy: 0, gr: false, hi: true, fl: flyN, mask: s.mask };
+        if (spr[L][i] >= 0 && y <= spr[L][i] + 0.05) return { l: s.l, f, s: sh, r: 0, y: spr[L][i], vy: PHYS.vSpring, gr: false, hi: true, fl: 0, mask: s.mask };
+      }
       for (let k = 0; k < lanes.length; k++) {
         const L = lanes[k], main = k === 0;
         const top = solid[L][i];
@@ -405,7 +620,7 @@ window.G = window.G || {};
         gr = false; vy = Math.min(vy, 0);
       }
       const hi = gr ? y > 0.5 : s.hi;
-      return { l: s.l, f, s: sh, r, y, vy, gr, hi, mask: s.mask };
+      return { l: s.l, f, s: sh, r, y, vy, gr, hi, fl: 0, mask: s.mask };
     }
     for (let i = 0; i < n; i++) {
       const next = new Map();
@@ -415,7 +630,7 @@ window.G = window.G || {};
           if (s.l > 0) opts.push(Object.assign({}, s, { f: s.l, l: s.l - 1, s: shiftN }));
           if (s.l < 2) opts.push(Object.assign({}, s, { f: s.l, l: s.l + 1, s: shiftN }));
         }
-        if (s.gr && s.r === 0 && (busy[i] || s.y > 0.5)) {
+        if (s.gr && s.r === 0 && s.fl === 0 && (busy[i] || s.y > 0.5)) {
           opts.push(Object.assign({}, s, { gr: false, vy: PHYS.vj, hi: s.y > 0.5 }));
           opts.push(Object.assign({}, s, { r: rollN }));
         }
@@ -424,7 +639,7 @@ window.G = window.G || {};
       cur = next;
       if (!cur.size) return false;
     }
-    let mask = 0; for (const s of cur.values()) mask |= s.mask;
+    let mask = 0; for (const s of cur.values()) if (s.fl === 0 || mode === 1) mask |= s.mask; else mask |= s.mask; // flyers that are still airborne are fine (landing zone is clear)
     return mask === 7;
   }
 

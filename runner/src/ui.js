@@ -893,7 +893,7 @@ window.G = window.G || {};
         last.coins = o.coins; R.coinsN.textContent = fmt(o.coins);
         if (bump) { R.coins.classList.remove('bump'); void R.coins.offsetWidth; R.coins.classList.add('bump'); }
       }
-      var pm = o.mult != null ? o.mult : 1, mm = o.multTotal != null ? o.multTotal : pm * (M() ? M().scoreMult() : 1);
+      var Sp = G.state && G.state.power, pm = Sp && Sp.x2 > 0 ? 2 : 1, mm = o.multTotal != null ? o.multTotal : o.mult != null ? o.mult : (M() ? M().scoreMult() : 1);
       if (mm !== last.mult || pm !== last.pmult) {
         last.mult = mm; last.pmult = pm; R.mult.textContent = '×' + mm;
         R.mult.style.opacity = mm > 1 ? 1 : 0.55; R.mult.classList.toggle('hot', pm > 1 || mm >= 10);

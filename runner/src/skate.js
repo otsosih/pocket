@@ -5,7 +5,8 @@
    Coordinates: "rider space" = hero root frame without lift: origin on the surface under the hero (S.x, S.y, 0),
    +Y up, forward (travel) = −Z, the board's nose points to −Z. Regular stance: left foot forward, chest faces +X.
    API (CONTRACT2): init({scene, hero, chaser}) · deploy(opts) · update(dt, ctx) · absorb() · active()
-   extras: T (timings), rig (read by chars.js), placeBoard(root, handWorld), frac(), remaining(), stop(), emitsLifecycle. */
+   extras: T (timings), rig (read by chars.js), placeBoard(root, handWorld), frac(), remaining(), stop(), reset(), extend(d).
+   Core emits 'skate:start'/'skate:end'; this module emits 'trick' {name,label} and 'skate:mounted'. */
 window.G = window.G || {};
 (function () {
   'use strict';
@@ -108,7 +109,7 @@ window.G = window.G || {};
 
   /* ------------------------------------------------------------------ board geometry (≈520 tris) */
   function deckGeometry() {
-    const A = [0, 0.1, 0.19, 0.245, 0.29, 0.325, 0.353, 0.375, 0.39, 0.398, 0.4];
+    const A = [0, 0.1, 0.19, 0.245, 0.29, 0.325, 0.353, 0.375, 0.392, 0.4];
     const Z = []; for (let i = A.length - 1; i > 0; i--) Z.push(-A[i]); for (const a of A) Z.push(a);
     const pos = [], uv = [], idx = [], groups = [];
     const v = (x, y, z, u, w) => { pos.push(x, y, z); uv.push(u, w); return pos.length / 3 - 1; };
@@ -125,7 +126,7 @@ window.G = window.G || {};
     start = idx.length; const S3 = [-1, 0, 1]; const bot = [];
     for (let i = 0; i < n; i++) {
       const z = Z[i], a = Math.abs(z), w = halfW(a), y = deckTop(z) - DIM.th, cv = DIM.concave * (1 - sm(0.27, 0.38, a) * 0.6);
-      bot.push(S3.map(s => v(s * w, y + cv * s * s, z, (s + 1) / 2, 1 - (z + DIM.half) / (2 * DIM.half))));
+      bot.push(S3.map(s => v(s * w, y + cv * s * s, z, (1 - s) / 2, 1 - (z + DIM.half) / (2 * DIM.half))));
     }
     for (let i = 0; i < n - 1; i++) for (let j = 0; j < 2; j++) { const a = bot[i][j], b = bot[i][j + 1], c = bot[i + 1][j], d = bot[i + 1][j + 1]; idx.push(a, b, c, b, d, c); }
     groups.push([start, idx.length - start, 1]);
@@ -252,7 +253,6 @@ window.G = window.G || {};
   function finish(reason) {
     st.phase = 'off'; rig.active = false; rig.attached = false; rig.pose = '';
     if (board && reason !== 'crash') { board.visible = false; board.parent && board.parent.remove(board); }
-    emit('skate:end', { reason: reason || 'time' });
   }
   function fling(speed) { // detach & tumble away (crash absorbed / run ended)
     if (!board || !hero) return;
@@ -328,7 +328,7 @@ window.G = window.G || {};
     const fw = sm(TM.hop + 0.02, TM.hop + 0.1, t), bw = sm(TM.hop + 0.05, TM.hop + 0.14, t);
     deckFoot('L', SP.FRONT_M, fw, 0.2 * (1 - sm(TM.hop, TM.frontOn, t)));
     deckFoot('R', SP.BACK, bw, 0.26 * (1 - sm(TM.hop + 0.02, TM.backOn, t)), 0, 0.05 * (1 - sm(TM.hop, TM.backOn, t)));
-    if (t >= TM.frontOn - 0.01 && !st.mountSfx) { st.mountSfx = true; sfx('boardOn'); emit('skate:mounted', {}); }
+    if (t >= TM.frontOn - 0.01 && !st.mountSfx) { st.mountSfx = true; sfx('land', { vol: 0.35 }); emit('skate:mounted', {}); }
   }
 
   function pushFootR(u, w) { // one kick-push cycle for the back foot (rider space)
@@ -376,7 +376,7 @@ window.G = window.G || {};
   function phaseRide(sp, ctx) {
     const wob = wobble(sp), dip = absorbDip();
     const carve = st.carve;
-    setBase(0, 0, 0, 0, carve * 0.09 + wob.yaw, -carve * 0.14 + wob.roll);
+    setBase(0, 0, 0, 0, carve * 0.1 + wob.yaw, -carve * 0.2 + wob.roll);
     rig.yaw = STANCE_YAW; rig.crouch = 0.11 + 0.15 * dip + 0.012 * Math.sin(st.total * 2.2) + Math.abs(carve) * 0.05;
     rig.spineX = -0.12 - 0.18 * dip - Math.abs(carve) * 0.06;
     rig.arms = 'balance'; rig.u = st.total;
@@ -466,7 +466,7 @@ window.G = window.G || {};
   function onJump(d) {
     if (!rig.active || st.phase === 'dismount') return;
     if (st.phase === 'mount' && st.t < TM.frontOn) { st.mountSfx = true; }
-    st.super = !!(d && d.super); st.trick = pickTrick(st.super); go('air'); st.jumpPending = false;
+    st.super = !!(d && d.super); st.trick = G.Skate.nextTrick || pickTrick(st.super); go('air'); st.jumpPending = false;
     emit('trick', { name: st.trick, label: TRICK_RU[st.trick] });
   }
   function bind() {
@@ -479,7 +479,7 @@ window.G = window.G || {};
 
   /* ------------------------------------------------------------------ API */
   G.Skate = {
-    T: TM, DIM, SP, rig, emitsLifecycle: true, deckTop, createBoard,
+    T: TM, DIM, SP, rig, emitsLifecycle: false, deckTop, createBoard,
     init(o) {
       o = o || {}; scene = o.scene || scene; hero = o.hero || hero; bind(); ensureBoard();
       if (G.Chars && G.Chars.attachSkate && hero) G.Chars.attachSkate(hero);
@@ -499,16 +499,16 @@ window.G = window.G || {};
       st.dur = opts.duration || dur; st.ride = 0; st.total = 0; st.absorb = 0; st.mountSfx = false; st.stompSfx = false; st.carve = 0;
       debris.on = false; attach(); rig.active = true;
       const air = S && S.onGround === false;
-      if (air) { st.trick = 'drop'; go('air'); st.t = 0.3; sfx('boardOn'); } else go('mount');
-      emit('skate:start', {});
+      if (air) { st.trick = 'drop'; go('air'); st.t = 0.3; } else go('mount');
       return true;
     },
+    reset() { reset(); },
+    extend(d) { if (rig.active) st.dur = Math.max(st.dur, st.ride + (d || TM.ride)); },
     stop() { if (rig.active && st.phase !== 'dismount' && st.phase !== 'mount') go('dismount'); },
     absorb() {
       if (!rig.active) return false;
       const sp = G.state ? G.state.speed : 13;
       fling(sp); st.phase = 'off'; rig.active = false; rig.attached = false; rig.pose = '';
-      emit('skate:end', { reason: 'crash' });
       return true;
     },
     /* ctx = {S, dt, speed, onGround, vy, rolling, lean, grinding, airT} */
@@ -521,7 +521,7 @@ window.G = window.G || {};
       const onGround = ctx.onGround !== undefined ? ctx.onGround : S.onGround !== false;
       const rolling = ctx.rolling !== undefined ? ctx.rolling : S.rolling;
       const grinding = ctx.grinding !== undefined ? ctx.grinding : S.grinding;
-      const fly = S.fly > 0;
+      const fly = ctx.fly !== undefined ? !!ctx.fly : S.fly > 0;
       st.t += dt; st.total += dt;
       st.carve += (clamp(ctx.lean || 0, -1, 1) - st.carve) * Math.min(1, dt * 8);
       if (st.absorb > 0) st.absorb = Math.max(0, st.absorb - dt / TM.absorb);
@@ -564,6 +564,7 @@ window.G = window.G || {};
       }
       if (!rig.active) return null; // dismount finished this frame
       rig.pose = pose; rig.t = st.t; rig.visible = pose !== 'fly';
+      if (board && board.parent === (hero && hero.root)) board.visible = rig.visible;
       // wheels: spin with ground speed while touching, coast in the air (visual rate capped vs. aliasing)
       if (board) {
         const rolling = (st.phase !== 'air' && st.phase !== 'fly' && st.phase !== 'grind') && !(st.phase === 'mount' && st.t < TM.drop) && !(st.phase === 'dismount' && st.t > 0.3);

@@ -341,6 +341,7 @@ window.G = window.G || {};
     pieCount: function () { return D.pies; },
     continueCost: function () { return Math.pow(2, run.conts); },
     continuesUsed: function () { return run.conts; },
+    continueInfo: function () { var c = M.continueCost(); return { count: D.pies, cost: c, can: D.pies >= c, used: run.conts }; },
     canContinue: function () { return D.pies >= M.continueCost(); },
     useContinue: function () {
       var c = M.continueCost(); if (D.pies < c) return false;
