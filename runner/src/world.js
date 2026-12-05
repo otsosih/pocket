@@ -495,6 +495,78 @@ function buildAtlas() {
   RG.white = cell(16, 16, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 16, 16); });
   RG.lit = cell(16, 16, (c, e) => { c.fillStyle = '#ffe0a0'; c.fillRect(0, 0, 16, 16); e.fillStyle = '#ffd890'; e.fillRect(0, 0, 16, 16); });
   RG.trafo = cell(128, 128, (c, e, w, h) => { c.fillStyle = '#9aa29a'; c.fillRect(0, 0, w, h); speck(c, w, h, 400, ['rgba(0,0,0,.15)'], 1, 3); c.strokeStyle = '#555'; c.lineWidth = 3; c.strokeRect(20, 30, 88, 98); c.strokeRect(64, 30, 1, 98); graffiti(c, w, h, false, 90); });
+  // ---- prospekt (trams) ----
+  // stalinka plaster with rustication 128x128 (3.6 × 3.2 m)
+  RG.stucco = cell(128, 128, (c, e, w, h) => {
+    c.fillStyle = '#ddd2b8'; c.fillRect(0, 0, w, h); speck(c, w, h, 900, ['#cfc3a6', '#e8dfca', '#b8ab90'], 1, 2);
+    streaks(c, w, h, 7, 'rgba(70,60,45,.55)', 0.35);
+    for (let i = 0; i < 3; i++) blot(c, TR() * w, TR() * h, 16 + TR() * 20, '#a89a80', 0.3);
+  });
+  RG.rust = cell(128, 128, (c, e, w, h) => {
+    c.fillStyle = '#b9ae96'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) { c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(0, y, w, 2); for (let x = ((y / 16) & 1) * 32; x < w; x += 64) c.fillRect(x, y, 2, 16); }
+    speck(c, w, h, 700, ['#a89c84', '#c8bea8', '#8a806c'], 1, 2); streaks(c, w, h, 6, 'rgba(60,50,40,.6)', 0.4);
+  });
+  function stalWin(lit) {
+    return cell(64, 96, (c, e, w, h) => {
+      c.fillStyle = '#ddd2b8'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#c8bca0'; c.beginPath(); c.moveTo(2, 18); c.lineTo(32, 4); c.lineTo(62, 18); c.fill(); // sandrik
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(2, 18, 60, 3);
+      c.fillStyle = '#f0ece2'; c.fillRect(8, 22, 48, 66);
+      if (lit) { c.fillStyle = '#3a3020'; c.fillRect(12, 26, 40, 58); const g = e.createLinearGradient(0, 26, 0, 84); g.addColorStop(0, lit[0]); g.addColorStop(1, lit[1]); e.fillStyle = g; e.fillRect(12, 26, 40, 58); }
+      else { const g = c.createLinearGradient(0, 26, 0, 84); g.addColorStop(0, '#5a616c'); g.addColorStop(1, '#23272c'); c.fillStyle = g; c.fillRect(12, 26, 40, 58); }
+      if (TR() < 0.5) { for (const ctx of lit ? [c, e] : [c]) { ctx.save(); ctx.globalAlpha = 0.3; ctx.fillStyle = lit ? '#000' : '#c8c4b8'; for (let x = 12; x < 52; x += 4) ctx.fillRect(x, 26, 2, 58); ctx.restore(); } }
+      c.fillStyle = '#f0ece2'; c.fillRect(30, 26, 4, 58); c.fillRect(12, 44, 40, 4); e.fillStyle = '#000'; e.fillRect(30, 26, 4, 58); e.fillRect(12, 44, 40, 4);
+      c.fillStyle = '#b8ab90'; c.fillRect(4, 88, 56, 6);
+    });
+  }
+  RG.stalWin = [stalWin(null), stalWin(null), stalWin(['#ffd890', '#e8a050']), stalWin(['#ffe0a0', '#ffc070']), stalWin(['#a8c4f0', '#6080b0'])];
+  // shop signs for prospekt
+  RG.sign2 = [];
+  for (const [t, bg, fg] of [['ГАСТРОНОМ', '#b8352e', '#f6eed8'], ['УНИВЕРМАГ', '#2F5D8A', '#f2e6c8'], ['ПАРИКМАХЕРСКАЯ', '#e8e2d0', '#2F5D8A'], ['СБЕРКАССА', '#3E8C7E', '#f2f0e8'],
+    ['КНИГИ', '#8A4B2A', '#f2e6c8'], ['ГАЗЕТЫ · ЖУРНАЛЫ', '#e8e2d0', '#b8352e'], ['Ремонт часов', '#d9b53a', '#262422'], ['КАФЕ «ВСТРЕЧА»', '#5a3a5a', '#ffd8a0']]) RG.sign2.push(cell(256, 64, (c, e, w, h) => {
+    c.fillStyle = bg; c.fillRect(0, 0, w, h); speck(c, w, h, 200, ['rgba(0,0,0,.15)', 'rgba(255,255,255,.1)'], 1, 3);
+    c.strokeStyle = 'rgba(0,0,0,.4)'; c.lineWidth = 3; c.strokeRect(2, 2, w - 4, h - 4);
+    txt(c, t, w / 2, h / 2 + 2, w - 24, 40, 'sign', fg);
+    e.fillStyle = '#141010'; e.fillRect(0, 0, w, h); txt(e, t, w / 2, h / 2 + 2, w - 24, 40, 'sign', fg, { glow: fg });
+    streaks(c, w, h, 4, 'rgba(40,30,20,.6)', 0.5);
+  }));
+  // rooftop slogan (red neon letters on a steel frame), alpha cut-out
+  RG.slogan = [];
+  for (const t of ['МИРУ — МИР!', 'СЛАВА ТРУДУ!', 'ГАСТРОНОМ']) RG.slogan.push(cell(512, 64, (c, e, w, h) => {
+    c.clearRect(0, 0, w, h);
+    txt(c, t, w / 2, h / 2 + 2, w - 16, 56, 'sign', '#d8392e');
+    txt(e, t, w / 2, h / 2 + 2, w - 16, 56, 'sign', '#ff5a3a', { glow: '#ff3a20' });
+  }));
+  // tram stop: mosaic back wall 256x128, «ОСТАНОВКА» plate 256x48, stop sign «Т» 64x96
+  RG.mosaic = cell(256, 128, (c, e, w, h) => {
+    for (let y = 0; y < h; y += 6) for (let x = 0; x < w; x += 6) {
+      const cx = x - 128, cy = y - 70, d = Math.hypot(cx, cy * 1.6);
+      let col = '#2F5D8A';
+      if (d < 34) col = TR() < 0.85 ? '#e0a83a' : '#d9b53a';           // sun
+      else if (d < 44 && ((Math.atan2(cy, cx) * 8 / Math.PI) | 0) % 2 === 0) col = '#d9b53a';
+      else if (y > 96) col = (((x / 18) | 0) + ((y / 12) | 0)) % 2 ? '#3E8C7E' : '#4F6B4A';
+      else if (y < 30) col = '#7a9ac0';
+      if ((x > 30 && x < 70 && y > 40 && y < 60 && (x + y) % 18 < 9) || (x > 190 && x < 230 && y > 30 && y < 50 && (x - y) % 18 < 9)) col = '#e8e4da'; // birds
+      c.fillStyle = col; c.fillRect(x, y, 5, 5); c.fillStyle = 'rgba(0,0,0,' + (TR() * 0.2) + ')'; c.fillRect(x, y, 5, 5);
+    }
+    speck(c, w, h, 200, ['rgba(255,255,255,.15)'], 1, 2);
+    graffiti(c, w, h, true, 104);
+  });
+  RG.stopPlate = cell(256, 48, (c, e, w, h) => {
+    c.fillStyle = '#f2f0e8'; c.fillRect(0, 0, w, h); c.strokeStyle = '#2F5D8A'; c.lineWidth = 4; c.strokeRect(3, 3, w - 6, h - 6);
+    txt(c, 'ОСТАНОВКА', w / 2, h / 2 + 2, w - 30, 32, 'sign', '#2F5D8A');
+    e.fillStyle = '#303028'; e.fillRect(0, 0, w, h);
+  });
+  RG.stopSign = cell(64, 96, (c, e, w, h) => {
+    c.fillStyle = '#f2f0e8'; c.fillRect(0, 0, w, h); c.strokeStyle = '#b8352e'; c.lineWidth = 4; c.strokeRect(3, 3, w - 6, 58);
+    txt(c, 'Т', w / 2, 34, 50, 46, 'sign', '#b8352e');
+    c.fillStyle = '#2F5D8A'; c.fillRect(3, 66, w - 6, 27); txt(c, '7  23', w / 2, 80, 54, 18, 'sign', '#f2f0e8');
+  });
+  RG.schedule = cell(64, 64, (c, e, w, h) => {
+    c.fillStyle = '#e8e4d8'; c.fillRect(0, 0, w, h); txt(c, 'Трамвай 7', 32, 8, 60, 8, 'sign', '#222');
+    for (let i = 0; i < 9; i++) { c.fillStyle = '#555'; c.fillRect(6, 16 + i * 5, 20 + TR() * 30, 1.5); }
+  });
   // white center uv
   const wr = RG.white; RG.W = { u0: (wr.u0 + wr.u1) / 2, u1: (wr.u0 + wr.u1) / 2, v0: (wr.v0 + wr.v1) / 2, v1: (wr.v0 + wr.v1) / 2 };
 }
@@ -620,11 +692,29 @@ function buildGround() {
     leaves(c, w, h, 300, 0);
     for (let i = 0; i < 12; i++) { c.fillStyle = TR() < 0.5 ? '#d8d4c8' : '#5a7a4a'; c.fillRect(TR() * w, TR() * h, 6 + TR() * 8, 3 + TR() * 5); }
   });
-  tile('gravel', 1024, 1536, 1024, 512, (c, w, h) => {
+  tile('gravel', 1024, 1536, 1024, 256, (c, w, h) => {
     c.fillStyle = '#5e5850'; c.fillRect(0, 0, w, h);
     speck(c, w, h, 36000, ['#6e6860', '#48443e', '#7a746a', '#3a3632', '#6a5848'], 2, 4);
     for (let i = 0; i < 700; i++) { c.strokeStyle = ['#7a6a40', '#5a5232'][(TR() * 2) | 0]; const x = TR() * w, y = TR() * h; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 2, y - 10); c.stroke(); }
     leaves(c, w, h, 80, 0);
+  });
+  // tram track bed 512x256 (2.0 m across × 4 m along z): granite setts between two grooved rails at u = 0.12 / 0.88
+  tile('track', 1024, 1800, 512, 248, (c, w, h) => {
+    c.fillStyle = '#4e4d52'; c.fillRect(0, 0, w, h);
+    for (let y = 0, row = 0; y < h; y += 8, row++) for (let x = (row & 1) ? -16 : 0; x < w; x += 34) {
+      const l = 74 + TR() * 38 | 0; c.fillStyle = `rgb(${l},${l - 2},${l - 5})`; c.fillRect(x + 2, y + 1, 30, 6);
+    }
+    speck(c, w, h, 3000, ['rgba(0,0,0,.25)', 'rgba(255,255,255,.07)'], 1, 3);
+    for (let i = 0; i < 8; i++) blot(c, TR() * w, TR() * h, 30 + TR() * 50, '#2a292c', 0.35);
+    for (const ex of [0, w - 26]) { c.fillStyle = '#525154'; c.fillRect(ex, 0, 26, h); speck(c, 26, h, 0, ['#000'], 1, 1); }
+    for (const u of [0.12, 0.88]) {
+      const x = u * w;
+      c.fillStyle = '#222126'; c.fillRect(x - 15, 0, 30, h);
+      c.fillStyle = '#7e8086'; c.fillRect(x - 9, 0, 14, h);
+      c.fillStyle = '#c4c6cc'; c.fillRect(x - 6, 0, 6, h);
+      c.fillStyle = 'rgba(120,64,30,.55)'; c.fillRect(x + 5, 0, 8, h);
+    }
+    leaves(c, w, h, 50, 0);
   });
   return gc;
 }
@@ -999,7 +1089,8 @@ function sideGround(gb, s, zone, r, opts) {
     }
     x0 = 8;
   }
-  const muds = [[x0, 14, 5], [14, 30, 10], [30, 62, 20]];
+  if (opts.far) x0 = opts.far;
+  const muds = x0 >= 14 ? [[x0, 30, 10], [30, 62, 20]] : [[x0, 14, 5], [14, 30, 10], [30, 62, 20]];
   for (const [a, bb, step] of muds) {
     for (let z = 0; z > -CHUNK; z -= step) for (let x = a; x < bb; x += step / 2) {
       const xa = s * x, xb = s * Math.min(bb, x + step / 2);
@@ -1164,6 +1255,136 @@ function buildRailway(b, gb, gl, r, v) {
   for (const z of [-10, -30]) for (const lx of [-2.4, 0, 2.4]) b.seg(lx, 7.6, z, lx, 6.4, z, 0.02, C.black);
 }
 
+/* ---------------- prospekt (tram street) ---------------- */
+const WIRE_H = 5.9;        // tram / trolleybus contact wire height (obstacles.js uses the same)
+// stalinka in the local facade frame (facade along +x, front at z=0 facing +z). o: {tint, floors, slogan, roof}
+function stalinka(b, gl, r, L, o) {
+  const BW = 3.6, n = Math.max(2, Math.round(L / BW)), FH = 3.2, GF = 4.4, floors = o.floors || 6, D = 14, H = GF + floors * FH;
+  L = n * BW;
+  const tint = o.tint, tD = mul(tint, 0.8), tL = mul(tint, 1.06);
+  b.box(0, 0, -D, L, H, 0, tD, { skip: 'ny pz' });
+  // ground floor: rusticated base, shop windows, entrance arches
+  const ents = o.ents || [];
+  for (let i = 0; i < n; i++) {
+    const x0 = i * BW;
+    b.rect(x0, 0, x0 + BW, GF, 0, RG.rust, jit(tint, 0.03, r));
+    if (ents.indexOf(i) >= 0) {
+      b.rect(x0 + 1.05, 0, x0 + 2.55, 2.6, 0.04, r.pick(RG.door), C.white);
+      b.box(x0 + 0.7, 2.7, 0, x0 + 2.9, 2.85, 0.9, C.concrete);
+    } else b.rect(x0 + 0.35, 0.45, x0 + BW - 0.35, 3.3, 0.05, RG.shopWin, C.white);
+  }
+  // shop sign boards
+  for (let i = 0; i + 1 < n;) {
+    const w = r.ch(0.35) ? 3 : 2; if (i + w > n) break;
+    if (ents.indexOf(i) < 0 && ents.indexOf(i + 1) < 0) {
+      const x0 = i * BW + 0.4, x1 = Math.min(n, i + w) * BW - 0.4;
+      b.box(x0 - 0.05, 3.45, 0, x1 + 0.05, 4.25, 0.14, C.black);
+      b.rect(x0, 3.5, x1, 4.2, 0.15, r.ch(0.7) ? r.pick(RG.sign2) : r.pick(RG.sign), C.white);
+    }
+    i += w + (r.ch(0.3) ? 1 : 0);
+  }
+  b.box(-0.15, GF - 0.05, 0, L + 0.15, GF + 0.3, 0.45, mul(tint, 0.9));            // belt cornice
+  // upper floors
+  for (let f = 0; f < floors; f++) {
+    const y0 = GF + 0.3 + f * FH;
+    for (let i = 0; i < n; i++) {
+      const x0 = i * BW;
+      b.rect(x0, y0 - 0.3, x0 + BW, y0 + FH - 0.3, 0, RG.stucco, jit(tint, 0.03, r));
+      const W = RG.stalWin, x = r();
+      const win = x < 0.45 ? W[0] : x < 0.66 ? W[1] : x < 0.84 ? W[2] : x < 0.94 ? W[3] : W[4];
+      b.rect(x0 + 1.0, y0 + 0.1, x0 + 2.6, y0 + 2.5, 0.04, win, C.white);
+      if ((f === 1 || f === 3) && i % 3 === 1) { // stone balcony with balusters
+        b.box(x0 + 0.6, y0 - 0.15, 0, x0 + 3.0, y0, 0.9, mul(tint, 0.85));
+        b.box(x0 + 0.6, y0 + 0.85, 0.75, x0 + 3.0, y0 + 0.98, 0.95, mul(tint, 0.95));
+        for (let k = 0; k < 9; k++) { const bx = x0 + 0.7 + k * 0.27; b.box(bx, y0, 0.8, bx + 0.12, y0 + 0.85, 0.9, tL); }
+      }
+    }
+  }
+  for (let i = 0; i <= n; i += 2) { const x = i * BW; b.box(x - 0.28, GF + 0.3, 0, x + 0.28, H - 0.7, 0.2, tL); } // pilasters
+  b.box(-0.4, H - 0.7, -0.3, L + 0.4, H, 0.75, mul(tint, 0.92));                    // main cornice
+  b.box(-0.2, H - 0.95, 0, L + 0.2, H - 0.7, 0.4, mul(tint, 0.7));
+  b.box(0, H, -0.3, L, H + 0.9, 0.3, tint, { skip: 'ny' });                           // attic parapet
+  // pitched metal roof
+  const rc = o.roof || lin(0x5a4c44), yR = H + 3.2;
+  b.quad([0, H, -0.3], [L, H, -0.3], [L, yR, -D / 2], [0, yR, -D / 2], RG.W, rc);
+  b.quad([L, H, -D], [0, H, -D], [0, yR, -D / 2], [L, yR, -D / 2], RG.W, mul(rc, 0.7));
+  for (let k = 0; k < 2; k++) { const cx = r.r(3, L - 3); b.box(cx - 0.4, H + 1, -5, cx + 0.4, yR + 1.2, -4.2, lin(0x7a5a48)); } // chimneys
+  if (o.slogan != null) {
+    const sx = L / 2 - 6, sy = yR - 0.6;
+    for (let x = sx; x <= sx + 12.01; x += 3) b.box(x - 0.05, H + 1.0, -4.0, x + 0.05, sy + 1.6, -3.9, C.steel);
+    b.box(sx, sy - 0.05, -4.0, sx + 12, sy + 0.05, -3.9, C.steel);
+    b.rect(sx, sy, sx + 12, sy + 1.6, -3.85, RG.slogan[o.slogan % RG.slogan.length], C.white);
+  }
+  for (let k = 0; k < 3; k++) antenna(b, r.r(1, L - 1), yR - 1.2, r.r(-6, -2), r);
+}
+// tram stop pavilion in local facade frame: length along +x (0..4.2), open side facing +z (the road)
+function tramStop(b, gl, r) {
+  b.box(-0.4, 0, -2.1, 4.6, 0.16, 0.5, C.concrete);                                   // platform slab
+  b.box(0, 0.16, -1.95, 4.2, 2.55, -1.75, C.concrete, { pz: RG.mosaic });             // mosaic back wall
+  b.box(0, 0.16, -1.75, 0.16, 2.55, -0.3, C.concrete);
+  b.box(4.04, 0.16, -1.75, 4.2, 2.55, -0.3, C.glass);
+  b.box(-0.35, 2.55, -2.2, 4.55, 2.8, 0.55, C.concreteD, { skip: '' });               // roof slab
+  b.box(0.6, 2.8, 0.48, 3.6, 3.3, 0.56, C.black);
+  b.rect(0.65, 2.84, 3.55, 3.26, 0.57, RG.stopPlate, C.white);
+  bench(b, 2.1, -1.3, 0, r, r.ch(0.55));
+  b.rectX(0.17, 1.0, -1.6, 1.8, -0.8, RG.schedule, C.white);
+  b.cyl(4.6, 0.16, 0.2, 0.22, 0.75, C.green, null, GEO.cyl8);                         // urn
+  // «Т» stop sign on a pole, facing along the road (local +x = towards the camera)
+  b.cyl(-0.9, 0, 0.25, 0.05, 3.3, C.steel, null, GEO.cyl6);
+  b.rectX(-0.84, 2.2, -0.1, 3.3, 0.6, RG.stopSign, C.white); b.rectNX(-0.96, 2.2, -0.1, 3.3, 0.6, RG.stopSign, C.white);
+  gl.rect(0.6, 2.2, 3.6, 2.75, -1.6, GLOW.pool, [0.5, 0.5, 0.5]);
+}
+function catenary(b, r) { // world coords, whole chunk: span wires on the lamp poles, contact wires over lanes
+  for (const z of [-10, -30]) {
+    for (const s of [-1, 1]) { b.seg(s * 5.4, 6.85, z, s * 2.4, 6.55, z, 0.022, C.black); b.box(s * 5.4 - 0.2, 6.7, z - 0.06, s * 5.4 + 0.05, 6.95, z + 0.06, C.steel); }
+    b.seg(-2.4, 6.55, z, 2.4, 6.55, z, 0.022, C.black);
+    for (const x of [-2.4, 2.4, -0.3, 0.3]) { b.seg(x, 6.55, z, x, WIRE_H, z, 0.018, C.black); b.box(x - 0.05, 6.3, z - 0.05, x + 0.05, 6.45, z + 0.05, [0.55, 0.42, 0.3]); }
+    b.box(-0.45, WIRE_H - 0.03, z - 0.03, 0.45, WIRE_H + 0.03, z + 0.03, C.steel); // trolley spreader bar
+  }
+  for (const x of [-2.4, 2.4]) b.seg(x, WIRE_H, 0.5, x, WIRE_H, -CHUNK - 0.5, 0.03, C.black);
+  for (const x of [-0.3, 0.3]) b.seg(x, WIRE_H, 0.5, x, WIRE_H, -CHUNK - 0.5, 0.026, C.black);
+}
+function buildProspekt(b, gb, gl, r, v) {
+  // tram tracks embedded in the asphalt of lanes −1 / +1 (ground atlas, receives shadows)
+  for (let z = 0; z > -CHUNK; z -= 4) for (const lx of [-2.4, 2.4]) gb.gq(lx - 1.0, lx + 1.0, z - 4, z, 0.02, GR.track, jit([1, 1, 1], 0.04, r));
+  catenary(b, r);
+  for (const s of [-1, 1]) {
+    curb(b, s, 0.15);
+    // wide sidewalk up to the facades
+    for (let z = 0; z > -CHUNK; z -= 5) for (let x = 4.45; x < 14; x += 3.2) { const xa = s * x, xb = s * Math.min(14.5, x + 3.2); gb.gq(Math.min(xa, xb), Math.max(xa, xb), z - 5, z, 0.12, r.ch(0.1) ? GR.walkB : GR.walkA, [0.95, 0.95, 0.95], true); }
+    sideGround(gb, s, 'prospekt', r, { far: 14.5 });
+    for (const z of [-10, -30]) lamp(b, gl, s, z, 'concrete');
+    // trees in pits along the curb
+    for (const z of [-4, -20, -36]) if (r.ch(0.8)) { const x = s * 7.6; b.box(x - 0.7, 0.12, z - 0.7, x + 0.7, 0.16, z + 0.7, C.mud); tree(b, x, z, r, r.ch(0.5) ? 'poplar' : 'birch'); }
+    const stopHere = (v === 0 && s > 0) || (v === 1 && s < 0) || (v === 2 && r.ch(0.5));
+    if (stopHere) {
+      b.push(sideM(s, 4.9, -26, 4.2)); tramStop(b, gl, r); b.pop();
+      b.push(sideM(s, 5.2, -19.5, 2.6)); kiosk(b, gl, r, 0, 0, s); b.pop();
+      gl.gq(s * 5.6 - 2, s * 5.6 + 2, -24, -16, 0.14, GLOW.pool, [0.6, 0.6, 0.6]);
+    } else {
+      if (r.ch(0.6)) { b.push(sideM(s, 5.0, -22, 2.6)); kiosk(b, gl, r, 0, 0, s); b.pop(); }
+      if (r.ch(0.5)) { b.push(sideM(s, 5.0, -15, 1)); phone(b, 0); b.pop(); }
+      if (r.ch(0.5)) bench(b, s * 9.8, -24, s > 0 ? -Math.PI / 2 : Math.PI / 2, r, r.ch(0.5));
+    }
+    // facades: continuous stalinka row (40 m) or khrushchevka with shops + side street
+    const stal = v === 2 ? true : (v === 0 ? true : s < 0);
+    if (stal) {
+      b.push(sideM(s, 14.5, -CHUNK, CHUNK));
+      stalinka(b, gl, r, CHUNK, { tint: r.pick([lin(0xe0c890), lin(0xd8c8a8), lin(0xe8b880), lin(0xc8b8a0)]), floors: r.ch(0.3) ? 7 : 6, slogan: (v === 2 && s > 0) ? r.i(0, 2) : null, ents: [r.i(1, 9)] });
+      b.pop();
+    } else {
+      const bays = 9, L = 27;
+      b.push(sideM(s, 14.5, -CHUNK + 1, L));
+      khrush(b, r, bays, { kind: 'brick', tint: r.pick([C.silicate, C.ochre]), shop: true, ents: [4] });
+      for (let i = 0; i < 2; i++) { const sx = 1 + i * 13 + r.r(0, 3); b.rect(sx, 3.0, sx + 6, 4.5, 0.2, r.pick(RG.sign2), C.white); }
+      b.pop();
+      // side street opening: far building + bushes
+      farBuilding(b, r, s, 40, {});
+      for (let i = 0; i < 2; i++) tree(b, s * r.r(16, 24), r.r(-12, -2), r, 'bush');
+    }
+  }
+}
+
 /* ---------------- glow (sodium lamps) ---------------- */
 let GLOW = {};
 function buildGlowTex() {
@@ -1182,10 +1403,10 @@ function buildGlowTex() {
 /* ---------------- world state ---------------- */
 const W = G.World = {
   zone: 'yards', zoneHere: 'yards', zoneAhead: 'yards', traveled: 0,
-  zoneAt: zoneOf,
+  zoneAt: zoneOf, zoneLeftAt, setStart, WIRE_H,
 };
 let scene, variants = {}, active = [], nextIdx = 0, lastDist = 0, root, mats = {};
-const VARIANTS = { yards: 4, garages: 3, market: 3, railway: 3 };
+const VARIANTS = { yards: 4, garages: 3, market: 3, railway: 3, prospekt: 3 };
 
 W.setupLights = function (sc) {
   const fogCol = 0x6a717c;
@@ -1234,6 +1455,7 @@ W.init = function (sc, renderer) {
       if (zone === 'yards') buildYards(b, gb, gl, r, v);
       else if (zone === 'garages') buildGarages(b, gb, gl, r, v);
       else if (zone === 'market') buildMarket(b, gb, gl, r, v);
+      else if (zone === 'prospekt') buildProspekt(b, gb, gl, r, v);
       else buildRailway(b, gb, gl, r, v);
       const vv = { zone, v, main: b.finish(), ground: gb.finish(), glow: gl.finish(), pool: [] };
       variants[zone].push(vv);
@@ -1273,7 +1495,7 @@ W.reset = function () {
   for (const g of active) { g.visible = false; g.userData.vv.pool.push(g); }
   active.length = 0; W.traveled = 0; nextIdx = 0; lastV = {};
   while (W.traveled - nextIdx * CHUNK + CHUNK / 2 - CHUNK > -SPAWN_FAR) spawnChunk(nextIdx++);
-  W.zone = W.zoneAhead = zoneOf(150); W.zoneHere = zoneOf(0);
+  W.zone = W.zoneAhead = zoneOf(155); W.zoneHere = zoneOf(0); W.zoneLeft = zoneLeftAt(155);
 };
 W.update = function (dt, speed, dist) {
   if (!root) return;
@@ -1289,5 +1511,6 @@ W.update = function (dt, speed, dist) {
   // zone the obstacle spawner sees (spawn happens ~150-160 m ahead) and the zone at the player
   W.zone = W.zoneAhead = zoneOf(W.traveled + 155);
   W.zoneHere = zoneOf(W.traveled);
+  W.zoneLeft = zoneLeftAt(W.traveled + 155); // metres of the current spawn zone left (obstacles avoid long segments across a border)
 };
 })();

@@ -363,6 +363,12 @@ window.G = window.G || {};
       gear: toon({ color: 0x232325 }),
       mag: toon({ color: 0x2a2a2c }),
       boot: toon({ color: 0x1a1a1c }),
+      // «САЛЮТ» rocket
+      rocket: toon({ map: rocketCanvas() }),
+      rocketNose: toon({ color: 0xe8b21c }),
+      stick: toon({ color: 0x9c7a4c }),
+      flame: new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }),
+      flameCore: new T.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }),
     };
     return M;
   }
@@ -441,6 +447,38 @@ window.G = window.G || {};
     return B;
   }
 
+  /* ------------------------------------------------------------------ «САЛЮТ» firework rocket (fly pose) */
+  function rocketCanvas() { // u = around, v = along (canvas top = nose)
+    const W = 128, H = 256, c = mkCanvas(W, H), g = c.getContext('2d'), r = rng(91);
+    g.fillStyle = '#c4201a'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f2c21c'; for (let i = 0; i < 4; i++) g.fillRect(0, 18 + i * 64, W, 6);
+    for (let i = 0; i < 18; i++) { const x = r() * W, y = r() * H; g.save(); g.translate(x, y); g.beginPath(); for (let k = 0; k < 10; k++) { const a = -PI / 2 + k * PI / 5, rr = k % 2 ? 2.5 : 6; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.fill(); g.restore(); }
+    for (const u of [32, 96]) {
+      g.save(); g.translate(u, 128); g.rotate(PI / 2);
+      g.font = 'bold 34px "Arial Black","DejaVu Sans",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 5; g.strokeStyle = '#3a0806'; g.strokeText('САЛЮТ', 0, 0); g.fillStyle = '#fff4d8'; g.fillText('САЛЮТ', 0, 0);
+      g.restore();
+    }
+    speckle(g, W, H, 1500, 0.1, r, false);
+    return toTex(c);
+  }
+  function buildRocket(parent) {
+    const m = mats(), R = grp(parent, 'rocket', 0, 2.08, -0.05), b = new Builder();
+    const body = Cyl(0.088, 0.088, 1.05, 12); body.rotateX(-PI / 2); b.add(R, body, m.rocket, [0, 0, 0]);
+    const nose = new T.ConeGeometry(0.09, 0.26, 12, 1); nose.rotateX(-PI / 2); b.add(R, nose, m.rocketNose, [0, 0, -0.655]);
+    const ring = Cyl(0.094, 0.094, 0.04, 12); ring.rotateX(-PI / 2); b.add(R, ring, m.rocketNose, [0, 0, -0.5]); b.add(R, ring.clone(), m.rocketNose, [0, 0, 0.47]);
+    const noz = Cyl(0.06, 0.075, 0.1, 10); noz.rotateX(-PI / 2); b.add(R, noz, m.black, [0, 0, 0.57]);
+    for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4; b.add(R, Box(0.008, 0.16, 0.2), m.rocketNose, [Math.sin(a) * 0.14, Math.cos(a) * 0.14, 0.42], [0, 0, -a]); }
+    b.add(R, Box(0.025, 0.025, 1.3), m.stick, [0, -0.11, 0.85]);                    // guide stick
+    b.add(R, Box(0.03, 0.035, 0.06), m.black, [0, -0.1, 0.25]); b.add(R, Box(0.03, 0.035, 0.06), m.black, [0, -0.1, -0.2]); // tape
+    b.finish();
+    const flame = new T.Mesh(new T.ConeGeometry(0.075, 0.6, 9, 1, true), m.flame); flame.geometry.rotateX(PI / 2); flame.geometry.translate(0, 0, 0.3);
+    flame.position.z = 0.62; R.add(flame); R.userData.flame = flame;
+    const core = new T.Mesh(new T.ConeGeometry(0.045, 0.32, 8, 1, true), m.flameCore); core.geometry.rotateX(PI / 2); core.geometry.translate(0, 0, 0.16);
+    core.position.z = 0.62; R.add(core); R.userData.core = core;
+    R.visible = false; return R;
+  }
+
   /* ------------------------------------------------------------------ HERO */
   const HERO = { name: 'hero', rollY: 0.5, hipY: 0.93, spineY: 0.05, neckY: 0.5, shX: 0.225, shY: 0.43, upper: 0.29, hipX: 0.105, thigh: 0.44, shin: 0.41 };
   function buildHero() {
@@ -501,6 +539,7 @@ window.G = window.G || {};
     }
     board.visible = false; B.board = board;
     B.tris = b.finish() + 12 * 2 * 3 + 14 * 10 * 2;
+    B.rocket = buildRocket(B.lean);
     return B;
   }
 
@@ -618,16 +657,104 @@ window.G = window.G || {};
     return clamp(1.45 + v * 0.95, 1.5, 3.3);     // strides per second
   }
 
+  /* ---------------- skateboard support: FK body pose from the G.Skate rig + 2-bone leg IK onto the deck */
+  const SK_DEFAULT = { yaw: -PI / 2 + 0.13, crouch: 0.11, spineX: -0.12, run: 0, arms: 'balance', u: 0, carve: 0, feet: null, hand: 0 };
+  function skateBody(P, rig, time, run, ph, carve) {
+    const yaw = rig.yaw, side = clamp(-yaw / (PI / 2), 0, 1);
+    if (run) {
+      runPose(P, ph, 1, false); P.body.py += -rig.crouch * 0.5; P.body.y = yaw;
+    } else {
+      // stance legs (FK fallback; IK overrides when the feet are on the deck)
+      P.hpL.z = -0.3 * side; P.hpR.z = 0.3 * side; P.hpL.x = P.hpR.x = 0.55; P.knL.x = P.knR.x = -1.05; P.ftL.x = P.ftR.x = 0.45;
+      P.body.y = yaw; P.body.py = -rig.crouch;
+      P.spine.x = rig.spineX; P.spine.y = 0.24 * side;
+      P.hips.z = 0.02 * Math.sin(time * 1.3);
+    }
+    P.neck.y = clamp(-(yaw + P.spine.y + P.hips.y), -1.45, 1.45);
+    P.neck.x = run ? P.neck.x : clamp(-rig.spineX * 0.55 + 0.04, -0.2, 0.5);
+    const sw = Math.sin(time * 1.7), u = rig.u || 0, c = Math.abs(carve || 0);
+    switch (rig.arms) {
+      case 'carry': P.shR.x = 0.12; P.shR.z = 0.3; P.elR.x = 0.22; P.shR.y = 0; break;
+      case 'run': break;
+      case 'mount': P.shL.z = -1.0; P.shR.z = 0.9; P.shL.x = 0.35; P.shR.x = 0.0; P.elL.x = 0.55; P.elR.x = 0.6; break;
+      case 'push': { const a = Math.sin(TAU * u); P.shL.x = 0.25 + 0.4 * a; P.shR.x = -0.25 - 0.45 * a; P.shL.z = -0.3; P.shR.z = 0.32; P.elL.x = 0.7; P.elR.x = 0.55; break; }
+      case 'air': P.shL.z = -1.1; P.shL.x = 0.6; P.elL.x = 0.55; P.shR.z = 1.0; P.shR.x = -0.4; P.elR.x = 0.6; break;
+      case 'wide': P.shL.z = -1.35 + 0.08 * sw; P.shR.z = 1.3 - 0.08 * sw; P.shL.x = 0.25; P.elL.x = 0.25; P.elR.x = 0.3; break;
+      case 'grab': P.shL.x = 0.95; P.shR.x = 0.75; P.shL.z = -0.15; P.shR.z = 0.35; P.elL.x = 0.55; P.elR.x = 0.75; P.neck.x = 0.45; break;
+      case 'catch': P.shR.x = 0.45; P.shR.z = 0.32; P.elR.x = 0.3; break;
+      case 'fly': break;
+      default: // balance: front arm leads toward the nose, back arm trails, small corrections
+        P.shL.z = -0.52 - 0.07 * sw - 0.35 * c; P.shL.x = 0.32; P.elL.x = 0.5;
+        P.shR.z = 0.45 + 0.07 * sw + 0.3 * c; P.shR.x = -0.22; P.elR.x = 0.62;
+    }
+  }
+  const _w = { H: new T.Vector3(), K: new T.Vector3(), A: new T.Vector3(), D: new T.Vector3(), u: new T.Vector3(), n: new T.Vector3(), f: new T.Vector3(),
+    x: new T.Vector3(), y: new T.Vector3(), z: new T.Vector3(), tg: new T.Vector3(), hq: new T.Quaternion(), tq: new T.Quaternion(), sq: new T.Quaternion(),
+    fq: new T.Quaternion(), rq: new T.Quaternion(), lq: new T.Quaternion(), m: new T.Matrix4(), v: new T.Vector3() };
+  function basisQ(out, yAxis, fwd) { // bone frame: +Y = yAxis (toward parent joint), −Z = fwd (knee cap direction)
+    const W = _w; W.z.copy(fwd).addScaledVector(yAxis, -fwd.dot(yAxis)).normalize().negate();
+    W.x.crossVectors(yAxis, W.z); W.m.makeBasis(W.x, yAxis, W.z); return out.setFromRotationMatrix(W.m);
+  }
+  function legIK(B, s, tgtW, footQW, w) {
+    const W = _w, hp = B['hp' + s], kn = B['kn' + s], ft = B['ft' + s], L1 = HERO.thigh, L2 = HERO.shin;
+    hp.getWorldPosition(W.H); B.hips.getWorldQuaternion(W.hq);
+    // pole: hips forward + a little outward
+    W.f.set(0, 0, -1).applyQuaternion(W.hq); W.v.set(s === 'L' ? -1 : 1, 0, 0).applyQuaternion(W.hq); W.f.addScaledVector(W.v, 0.28).normalize();
+    W.D.subVectors(tgtW, W.H); let d = W.D.length(); if (d < 1e-4) return;
+    W.u.copy(W.D).divideScalar(d); d = clamp(d, 0.12, L1 + L2 - 0.002);
+    W.n.copy(W.f).addScaledVector(W.u, -W.f.dot(W.u)); if (W.n.lengthSq() < 1e-6) W.n.set(0, 0, -1); W.n.normalize();
+    const ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
+    W.K.copy(W.H).addScaledVector(W.u, L1 * ca).addScaledVector(W.n, L1 * sa);
+    W.A.subVectors(tgtW, W.K).normalize();
+    W.y.subVectors(W.H, W.K).normalize(); basisQ(W.tq, W.y, W.n);           // thigh world
+    W.y.copy(W.A).negate(); basisQ(W.sq, W.y, W.n);                        // shin world
+    W.lq.copy(W.hq).invert().multiply(W.tq); hp.quaternion.slerp(W.lq, w);
+    W.lq.copy(W.tq).invert().multiply(W.sq); kn.quaternion.slerp(W.lq, w);
+    W.lq.copy(W.sq).invert().multiply(footQW); ft.quaternion.slerp(W.lq, w);
+  }
+  function skateIK(B, rig) {
+    const root = B.root, W = _w; root.updateMatrixWorld(true);
+    root.getWorldQuaternion(W.rq);
+    for (const s of ['L', 'R']) {
+      const f = rig.feet && rig.feet[s]; if (!f || !(f.w > 0.001)) continue;
+      W.tg.copy(f.p); W.tg.y -= rig.off || 0; root.localToWorld(W.tg);
+      W.fq.copy(W.rq).multiply(f.q);
+      legIK(B, s, W.tg, W.fq, Math.min(1, f.w));
+      B['hp' + s].updateMatrixWorld(true);
+    }
+  }
+
   function makeHeroUpdate(B) {
     const P = newPose(B); let ph = 0, time = 0, prev = '', lean = 0;
+    const hand = new T.Vector3();
     return function update(dt, state, info) {
       dt = Math.min(dt || 0.016, 0.1); info = info || {}; time += dt;
       const t = info.t || 0; state = state || 'run';
+      const SKm = G.Skate, rig = SKm && SKm.rig && SKm.rig.active ? SKm.rig : null;
+      if (state === 'board' && rig) state = 'skate_ride';
+      const skating = state.indexOf('skate_') === 0;
       resetPose(P); restArms(P);
       let k = 14, rollDirect = false;
       if (state !== prev) { if (prev === 'roll') B.roll.rotation.x = 0; prev = state; }
       B.board.visible = state === 'board';
-      switch (state) {
+      B.rocket.visible = state === 'fly';
+      if (skating) {
+        const r = rig || SK_DEFAULT, run = r.run > 0.5;
+        if (run) ph += dt * TAU * stepFreq(info.speed) * 1.25;
+        skateBody(P, r, time, run, ph, r.carve !== undefined ? r.carve : (info.lean || 0));
+        k = run ? 26 : state === 'skate_mount' || state === 'skate_dismount' ? 22 : 16;
+      } else switch (state) {
+        case 'fly': {
+          const sw = Math.sin(time * 3.1), sw2 = Math.sin(time * 3.1 + 1.3);
+          P.shL.x = P.shR.x = 2.92; P.shL.z = 0.14; P.shR.z = -0.14; P.elL.x = P.elR.x = 0.22;
+          P.hpL.x = 0.3 + 0.22 * sw; P.knL.x = -0.35 - 0.3 * Math.max(0, sw2); P.hpR.x = 0.1 - 0.22 * sw; P.knR.x = -0.55 - 0.3 * Math.max(0, -sw2);
+          P.ftL.x = P.ftR.x = -0.45; P.hpL.z = -0.06; P.hpR.z = 0.08;
+          P.spine.x = 0.08 + 0.03 * sw; P.neck.x = -0.1; P.body.z = 0.03 * sw2; P.body.py = 0.02;
+          const R = B.rocket, fl = R.userData.flame, cr = R.userData.core;
+          R.rotation.x = 0.1 + 0.025 * Math.sin(time * 5.3); R.rotation.z = 0.04 * Math.sin(time * 2.3);
+          const f = 0.8 + 0.35 * Math.random(); fl.scale.set(f, f, 0.8 + 0.6 * Math.random()); cr.scale.set(1, 1, 0.8 + 0.5 * Math.random());
+          k = 10; break;
+        }
         case 'run': {
           ph += dt * TAU * stepFreq(info.speed); runPose(P, ph, 1, false); k = 26; break;
         }
@@ -672,7 +799,7 @@ window.G = window.G || {};
           P.hpL.z = -0.08; P.hpR.z = 0.08;
           k = 8; break;
         }
-        case 'board': {
+        case 'board': { // legacy fallback (no G.Skate): simple built-in board
           const sw = Math.sin(time * 2.2);
           P.body.y = -PI / 2 + 0.12; P.body.py = 0.08; P.body.pz = 0.02;
           P.hpL.z = -0.32; P.hpR.z = 0.32; P.hpL.x = 0.55; P.hpR.x = 0.55; P.knL.x = -1.0; P.knR.x = -1.0;
@@ -692,9 +819,16 @@ window.G = window.G || {};
       }
       applyPose(B, P, dt, k, rollDirect);
       if (!rollDirect && Math.abs(B.roll.rotation.x) > 0) B.roll.rotation.x *= Math.max(0, 1 - dt * 12);
-      // lane-change lean (contract: tilt by info.lean*0.25)
+      // lane-change lean (contract: tilt by info.lean*0.25); on the board the carve leans the body over the deck
       lean += ((info.lean || 0) - lean) * Math.min(1, dt * 12);
-      B.lean.rotation.z = lean * 0.25;
+      B.lean.rotation.z = lean * (skating ? 0.16 : 0.25);
+      // board placement + feet glued to the deck
+      if (skating && rig && SKm.placeBoard) {
+        B.root.updateMatrixWorld(true);
+        B.elR.localToWorld(hand.set(0, -0.3, -0.01));
+        SKm.placeBoard(B.root, hand);
+        skateIK(B, rig);
+      }
     };
   }
 
@@ -741,6 +875,7 @@ window.G = window.G || {};
 
   /* ------------------------------------------------------------------ API */
   G.Chars = {
+    toon(o) { mats(); return toon(o); },
     createPlayer() {
       const B = buildHero(); const update = makeHeroUpdate(B);
       update(0.016, 'idle', { t: 0 });

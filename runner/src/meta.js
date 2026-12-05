@@ -20,7 +20,7 @@ window.G = window.G || {};
   var ITEMS = {
     skate:  { name: 'СКЕЙТ', sub: 'одноразовый заезд · 2× тап', price: 350 },
     skate5: { name: 'СКЕЙТЫ ×5', sub: 'оптом дешевле', price: 1500, give: ['skate', 5] },
-    pie:    { name: 'ПИРОЖОК', sub: 'с капустой · продолжить забег', price: 700 },
+    pie:    { name: 'ПИРОЖОК', sub: 'с капустой · ещё разок', price: 700 },
     pie5:   { name: 'ПИРОЖКИ ×5', sub: 'с картошкой · оптом', price: 3000, give: ['pie', 5] },
     box:    { name: 'ТАЙНИК', sub: 'что внутри — неизвестно', price: 1200 }
   };
@@ -37,39 +37,39 @@ window.G = window.G || {};
   function mv(d) { return d && d.speed > 0 && d.dt > 0 ? Math.min(d.speed * d.dt, 5) : 0; }
   function st() { return G.state || {}; }
   var T = [
-    { id: 'coins_run', t: 'Собери {n} монет за забег', run: 1, tiers: [100, 200, 300, 450, 600, 800, 1000], ev: { coin: 1 } },
-    { id: 'coins_tot', t: 'Собери {n} монет', tiers: [300, 600, 1000, 1500, 2500, 4000], ev: { coin: 1 } },
+    { id: 'coins_run', t: 'Собери {n} {монету|монеты|монет} за забег', run: 1, tiers: [100, 200, 300, 450, 600, 800, 1000], ev: { coin: 1 } },
+    { id: 'coins_tot', t: 'Собери {n} {монету|монеты|монет}', tiers: [300, 600, 1000, 1500, 2500, 4000], ev: { coin: 1 } },
     { id: 'dist_run', t: 'Пробеги {n} м за забег', run: 1, tiers: [500, 800, 1200, 1600, 2200, 3000], ev: { tick: function (d) { return { set: d.dist || 0 }; } } },
     { id: 'dist_tot', t: 'Пробеги {n} м всего', tiers: [2000, 4000, 7000, 10000, 15000, 25000], ev: { tick: mv } },
-    { id: 'jumps', t: 'Прыгни {n} раз', tiers: [20, 40, 70, 100, 150], ev: { jump: 1 } },
-    { id: 'rolls', t: 'Подкатись {n} раз', tiers: [15, 30, 50, 80, 120], ev: { roll: 1 } },
-    { id: 'jump_pipe', t: 'Перепрыгни {n} труб', tiers: [5, 10, 15, 25, 40], ev: { pass: function (d) { return pipeT(d) && d.how === 'jump' ? 1 : 0; } } },
-    { id: 'roll_laundry', t: 'Подкатись под {n} верёвок с бельём', tiers: [3, 6, 10, 15, 25], ev: { pass: function (d) { return laundryT(d) && d.how === 'roll' ? 1 : 0; } } },
-    { id: 'roll_run', t: 'Подкатись под {n} препятствий за забег', run: 1, tiers: [5, 10, 15, 25, 35], ev: { pass: function (d) { return d && d.how === 'roll' ? 1 : 0; } } },
-    { id: 'jump_run', t: 'Перепрыгни {n} препятствий за забег', run: 1, tiers: [5, 10, 20, 30, 45], ev: { pass: function (d) { return d && d.how === 'jump' ? 1 : 0; } } },
-    { id: 'dodge', t: 'Увернись от {n} препятствий', tiers: [30, 60, 100, 150, 250], ev: { pass: function (d) { return d && d.how === 'lane' ? 1 : 0; } } },
+    { id: 'jumps', t: 'Прыгни {n} {раз|раза|раз}', tiers: [20, 40, 70, 100, 150], ev: { jump: 1 } },
+    { id: 'rolls', t: 'Подкатись {n} {раз|раза|раз}', tiers: [15, 30, 50, 80, 120], ev: { roll: 1 } },
+    { id: 'jump_pipe', t: 'Перепрыгни {n} {трубу|трубы|труб}', tiers: [5, 10, 15, 25, 40], ev: { pass: function (d) { return pipeT(d) && d.how === 'jump' ? 1 : 0; } } },
+    { id: 'roll_laundry', t: 'Подкатись под {n} {верёвку|верёвки|верёвок} с бельём', tiers: [3, 6, 10, 15, 25], ev: { pass: function (d) { return laundryT(d) && d.how === 'roll' ? 1 : 0; } } },
+    { id: 'roll_run', t: 'Подкатись под {n} {препятствие|препятствия|препятствий} за забег', run: 1, tiers: [5, 10, 15, 25, 35], ev: { pass: function (d) { return d && d.how === 'roll' ? 1 : 0; } } },
+    { id: 'jump_run', t: 'Перепрыгни {n} {препятствие|препятствия|препятствий} за забег', run: 1, tiers: [5, 10, 20, 30, 45], ev: { pass: function (d) { return d && d.how === 'jump' ? 1 : 0; } } },
+    { id: 'dodge', t: 'Увернись от {n} {препятствия|препятствий|препятствий}', tiers: [30, 60, 100, 150, 250], ev: { pass: function (d) { return d && d.how === 'lane' ? 1 : 0; } } },
     { id: 'skate_dist', t: 'Проедь {n} м на скейте', tiers: [300, 600, 1000, 1500, 2500], ev: { tick: function (d) { return st().skating ? mv(d) : 0; } } },
-    { id: 'skate_use', t: 'Встань на скейт {n} раз', tiers: [2, 4, 6, 10, 15], ev: { 'skate:start': 1 } },
-    { id: 'grind', t: 'Прокатись по {n} трубам', tiers: [3, 5, 10, 15, 25], ev: { 'grind:start': 1 } },
+    { id: 'skate_use', t: 'Встань на скейт {n} {раз|раза|раз}', tiers: [2, 4, 6, 10, 15], ev: { 'skate:start': 1 } },
+    { id: 'grind', t: 'Прокатись по {n} {трубе|трубам|трубам}', tiers: [3, 5, 10, 15, 25], ev: { 'grind:start': 1 } },
     { id: 'grind_len', t: 'Прогринди {n} м', tiers: [20, 50, 100, 200, 350], ev: { 'grind:end': function (d) { return d && d.len > 0 ? d.len : 0; } } },
-    { id: 'fly', t: 'Сорвись на ракете {n} раз', tiers: [1, 2, 3, 5, 8], ev: { 'fly:start': 1 } },
-    { id: 'spring', t: 'Прыгни на батуте {n} раз', tiers: [2, 4, 6, 10, 15], ev: { spring: 1 } },
-    { id: 'roof_land', t: 'Приземлись на крышу {n} раз', tiers: [3, 6, 10, 15, 25], ev: { land: function (d) { return d && d.surface === 'roof' ? 1 : 0; } } },
+    { id: 'fly', t: 'Сорвись на ракете {n} {раз|раза|раз}', tiers: [1, 2, 3, 5, 8], ev: { 'fly:start': 1 } },
+    { id: 'spring', t: 'Прыгни на батуте {n} {раз|раза|раз}', tiers: [2, 4, 6, 10, 15], ev: { spring: 1 } },
+    { id: 'roof_land', t: 'Приземлись на крышу {n} {раз|раза|раз}', tiers: [3, 6, 10, 15, 25], ev: { land: function (d) { return d && d.surface === 'roof' ? 1 : 0; } } },
     { id: 'roof_dist', t: 'Пробеги {n} м по крышам', tiers: [100, 250, 500, 800, 1200], ev: { tick: function (d) { var s = st(); return s.onGround && (d.y || s.y || 0) > 1.2 ? mv(d) : 0; } } },
-    { id: 'trick', t: 'Сделай {n} трюков на скейте', tiers: [3, 6, 10, 20, 30], ev: { trick: 1 } },
-    { id: 'power_any', t: 'Подбери {n} бонусов', tiers: [3, 6, 10, 15, 25], ev: { power: 1 } },
-    { id: 'power_magnet', t: 'Подбери плеер-магнит {n} раз', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'magnet' ? 1 : 0; } } },
-    { id: 'power_jump', t: 'Подбери жвачку «Турбо» {n} раз', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'jump' ? 1 : 0; } } },
-    { id: 'power_x2', t: 'Подбери картридж ×2 {n} раз', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'x2' ? 1 : 0; } } },
-    { id: 'tram', t: 'Уйди от {n} трамваев', tiers: [3, 6, 10, 15, 25], ev: { pass: function (d) { return tramT(d) ? 1 : 0; } } },
-    { id: 'train', t: 'Увернись от {n} электричек', tiers: [2, 4, 8, 12, 20], ev: { pass: function (d) { return trainT(d) ? 1 : 0; } } },
+    { id: 'trick', t: 'Сделай {n} {трюк|трюка|трюков} на скейте', tiers: [3, 6, 10, 20, 30], ev: { trick: 1 } },
+    { id: 'power_any', t: 'Подбери {n} {бонус|бонуса|бонусов}', tiers: [3, 6, 10, 15, 25], ev: { power: 1 } },
+    { id: 'power_magnet', t: 'Подбери плеер-магнит {n} {раз|раза|раз}', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'magnet' ? 1 : 0; } } },
+    { id: 'power_jump', t: 'Подбери жвачку «Турбо» {n} {раз|раза|раз}', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'jump' ? 1 : 0; } } },
+    { id: 'power_x2', t: 'Подбери картридж ×2 {n} {раз|раза|раз}', tiers: [2, 4, 6, 10], ev: { power: function (d) { return d && d.kind === 'x2' ? 1 : 0; } } },
+    { id: 'tram', t: 'Уйди от {n} {трамвая|трамваев|трамваев}', tiers: [3, 6, 10, 15, 25], ev: { pass: function (d) { return tramT(d) ? 1 : 0; } } },
+    { id: 'train', t: 'Увернись от {n} {электрички|электричек|электричек}', tiers: [2, 4, 8, 12, 20], ev: { pass: function (d) { return trainT(d) ? 1 : 0; } } },
     { id: 'clean', t: 'Пробеги {n} м не споткнувшись', run: 1, tiers: [300, 500, 800, 1200, 1600, 2200], ev: { tick: mv }, reset: ['stumble', 'crash'] },
     { id: 'nocoin', t: 'Пробеги {n} м, не взяв ни монеты', run: 1, tiers: [150, 250, 400, 600, 800], ev: { tick: mv }, reset: ['coin'] },
-    { id: 'score_run', t: 'Набери {n} очков за забег', run: 1, tiers: [5000, 10000, 20000, 40000, 80000, 150000], ev: { 'run:end': function (d) { return { set: d && d.score || 0 }; } } },
-    { id: 'runs', t: 'Сыграй {n} забегов', tiers: [3, 5, 10, 15, 25], ev: { 'run:start': 1 } },
-    { id: 'letters', t: 'Найди {n} букв «ДВОРЫ»', tiers: [1, 2, 3, 5, 8], ev: { letter: 1 } },
-    { id: 'combo', t: 'Собери {n} монет подряд', run: 1, tiers: [20, 40, 60, 100, 150], ev: { coin: function (d) { return { set: d && d.combo || 0 }; } } },
-    { id: 'lanes_run', t: 'Смени полосу {n} раз за забег', run: 1, tiers: [30, 60, 100, 150, 220], ev: { lane: 1 } }
+    { id: 'score_run', t: 'Набери {n} {очко|очка|очков} за забег', run: 1, tiers: [5000, 10000, 20000, 40000, 80000, 150000], ev: { 'run:end': function (d) { return { set: d && d.score || 0 }; } } },
+    { id: 'runs', t: 'Сыграй {n} {забег|забега|забегов}', tiers: [3, 5, 10, 15, 25], ev: { 'run:start': 1 } },
+    { id: 'letters', t: 'Найди {n} {букву|буквы|букв} «ДВОРЫ»', tiers: [1, 2, 3, 5, 8], ev: { letter: 1 } },
+    { id: 'combo', t: 'Собери {n} {монету|монеты|монет} подряд', run: 1, tiers: [20, 40, 60, 100, 150], ev: { coin: function (d) { return { set: d && d.combo || 0 }; } } },
+    { id: 'lanes_run', t: 'Смени полосу {n} {раз|раза|раз} за забег', run: 1, tiers: [30, 60, 100, 150, 220], ev: { lane: 1 } }
   ];
   var TBY = {}; T.forEach(function (t) { TBY[t.id] = t; });
 
@@ -129,7 +129,11 @@ window.G = window.G || {};
     var base = Math.floor((D.mult - 1) / 4), tier = Math.min(t.tiers.length - 1, base + (Math.random() < 0.35 ? 1 : 0));
     return { id: t.id, tier: tier, n: t.tiers[tier], p: 0, done: false };
   }
-  function mText(m) { var t = TBY[m.id]; return t ? t.t.replace('{n}', fmtN(m.n)) : '?'; }
+  function plural(n, a, b, c) { n = Math.abs(Math.floor(n)) % 100; var k = n % 10; return (n > 10 && n < 20) ? c : k === 1 ? a : (k >= 2 && k <= 4) ? b : c; }
+  function mText(m) {
+    var t = TBY[m.id]; if (!t) return '?';
+    return t.t.replace('{n}', fmtN(m.n)).replace(/\{([^|}]+)\|([^|}]+)\|([^}]+)\}/g, function (_, a, b, c) { return plural(m.n, a, b, c); });
+  }
   function fmtN(n) { return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
   var run = { on: false, v: {}, conts: 0, dist: 0, letterAt: 300, coins: 0 };
   function bump(m, amt) {
@@ -310,7 +314,6 @@ window.G = window.G || {};
     skipMission: function (i, price) { // optional: replace a mission for coins
       if (!D.missions[i] || D.missions[i].done) return false;
       if (price && !M.spend(price)) return false;
-      var others = D.missions.filter(function (_, k) { return k !== i; });
       D.missions[i] = newMission(D.missions); save(true); changed(); return true;
     },
     // upgrades

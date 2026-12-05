@@ -18,20 +18,21 @@ window.G = window.G || {};
   function pickW(o) { let s = 0; for (const k in o) s += o[k]; let r = rnd() * s; for (const k in o) { r -= o[k]; if (r <= 0) return k; } return Object.keys(o)[0]; }
 
   // ------------------------------------------------------------------ type data (no THREE needed)
-  function C(kind, hx, y0, y1, zn, zf) { return { min: [-hx, y0, zf], max: [hx, y1, zn], kind }; }
+  // C(kind, half-width, y0, y1, zNear, zFar, extra) — extra props are copied onto the collider (e.g. {grind:true})
+  function C(kind, hx, y0, y1, zn, zf, ex) { return Object.assign({ min: [-hx, y0, zf], max: [hx, y1, zn], kind }, ex || {}); }
+  const GR = { grind: true };
   const DEF = {
     lada:        { len: 4.1, col: [C('solid', 0.72, 0, 1.35, -0.25, -3.85)] },
     lada_moving: { len: 4.1, col: [C('solid', 0.72, 0, 1.35, -0.25, -3.85)], move: 7 },
     elektrichka: { len: 16,  col: [C('solid', 0.98, 0, 3.0, -0.3, -15.7)] },
     ramp:        { len: 7,   col: [C('ramp', 0.98, 0, 3.0, 0, -7)] },
-    tram:        { len: 13,  col: [C('solid', 0.98, 0, 3.0, -0.3, -12.7)], move: 5 },
     kiosk:       { len: 3.2, col: [C('solid', 1.0, 0, 3.0, -0.15, -3.05)] },
     kvass:       { len: 3.4, col: [C('solid', 0.85, 0, 1.95, -0.25, -3.2)] },
     containers:  { len: 1.9, col: [C('solid', 1.0, 0, 1.25, -0.15, -1.75)] },
-    pipe:        { len: 1.2, col: [C('low', 1.05, 0, 0.78, -0.15, -1.05)] },
-    beater_low:  { len: 1.0, col: [C('low', 1.0, 0, 0.78, -0.3, -0.7)] },
-    barrier_low: { len: 1.0, col: [C('low', 1.05, 0, 0.66, -0.4, -0.6)] },
-    concrete:    { len: 1.2, col: [C('low', 1.0, 0, 0.8, -0.15, -1.05)] },
+    pipe:        { len: 1.2, col: [C('low', 1.05, 0, 0.78, -0.15, -1.05, GR)] },
+    beater_low:  { len: 1.0, col: [C('low', 1.0, 0, 0.78, -0.3, -0.7, GR)] },
+    barrier_low: { len: 1.0, col: [C('low', 1.05, 0, 0.66, -0.4, -0.6, GR)] },
+    concrete:    { len: 1.2, col: [C('low', 1.0, 0, 0.8, -0.15, -1.05, GR)] },
     tyres:       { len: 1.4, col: [C('low', 0.9, 0, 0.75, -0.2, -1.2)] },
     manhole:     { len: 1.6, col: [C('low', 0.8, 0, 0.8, -0.25, -1.35)] },
     babushka:    { len: 1.4, col: [C('low', 0.6, 0, 0.95, -0.15, -1.2)], move: 1.5 },
@@ -40,16 +41,33 @@ window.G = window.G || {};
     barrier:     { len: 1.0, col: [C('overhead', 1.05, 1.05, 1.6, -0.42, -0.58)] },
     dogs:        { len: 2.2, col: [C('stumble', 1.0, 0, 0.6, -0.2, -2.0)] },
     puddle:      { len: 3.0, col: [C('stumble', 1.0, 0, 0.15, -0.3, -2.7)] },
+    // --- trams & prospekt (v2). Trams only in lanes −1/+1 (rails), trolleybuses only in lane 0 (wire pair).
+    tram:        { len: 13.8, col: [C('solid', 0.98, 0, 3.0, -0.3, -13.4)], move: 5, bell: true, lanes: [0, 2] },
+    tram_parked: { len: 13.8, col: [C('solid', 0.98, 0, 3.0, -0.3, -13.4)], lanes: [0, 2] },
+    tram_parked2:{ len: 27.8, col: [C('solid', 0.98, 0, 3.0, -0.3, -27.4)], lanes: [0, 2] },
+    trolleybus:  { len: 12.0, col: [C('solid', 0.98, 0, 3.0, -0.3, -11.7)], lanes: [1] },
+    trolleybus_moving: { len: 12.0, col: [C('solid', 0.98, 0, 3.0, -0.3, -11.7)], move: 4, bell: true, lanes: [1] },
+    tram_stop:   { len: 4.6, col: [C('solid', 1.0, 0, 2.45, -0.3, -4.3)] },
+    railing:     { len: 0.8, col: [C('low', 1.05, 0, 0.85, -0.25, -0.55, GR)] },
+    banner:      { len: 0.8, col: [C('overhead', 1.05, 1.1, 2.4, -0.3, -0.5)] },
+    divider:     { len: 10,  col: [C('solid', 0.45, 0, 0.9, -0.2, -9.8, GR)] },
+    pipe_long:   { len: 12,  col: [C('solid', 0.85, 0, 0.95, -0.2, -11.8, GR)] },
+    // helpers (optional, never required by a pattern)
+    mattress:    { len: 2.2, col: [C('spring', 0.9, 0, 0.5, -0.2, -2.0)] },
+    salut:       { len: 2.0, col: [C('launch', 0.95, 0, 2.4, -0.2, -1.8)] },
+    elektrichka_moving: { len: 16, col: [C('solid', 0.98, 0, 3.0, -0.3, -15.7)], move: 6, bell: true },
+    rocket:      { len: 4.8, col: [C('ramp', 0.9, 0, 1.3, 0, -2.6), C('launch', 0.95, 0, 4.6, -2.4, -4.6)] },
   };
   const TYPES = Object.keys(DEF);
 
   const POOLS = {
-    yards:   { low: ['pipe', 'beater_low', 'concrete', 'manhole'], over: ['laundry', 'beater'], solid: ['lada', 'lada', 'containers', 'kvass'], stumble: ['puddle', 'dogs'], wall: ['pipe', 'laundry', 'beater', 'beater_low', 'laundry'], mover: ['babushka', 'lada_moving'] },
-    garages: { low: ['tyres', 'barrier_low', 'concrete', 'pipe'], over: ['barrier'], solid: ['lada', 'lada', 'containers'], stumble: ['puddle', 'puddle', 'dogs'], wall: ['barrier', 'barrier_low', 'tyres', 'barrier'], mover: ['lada_moving'] },
-    market:  { low: ['tyres', 'concrete', 'manhole'], over: ['laundry', 'barrier'], solid: ['kiosk', 'kvass', 'containers', 'lada'], stumble: ['puddle', 'dogs'], wall: ['barrier', 'laundry', 'concrete'], mover: ['babushka', 'lada_moving'] },
-    railway: { low: ['concrete', 'pipe', 'barrier_low'], over: ['barrier'], solid: ['containers', 'concrete_solid'], stumble: ['puddle', 'dogs'], wall: ['barrier', 'barrier_low', 'pipe'], mover: ['tram'] },
+    yards:   { low: ['pipe', 'beater_low', 'concrete', 'manhole'], over: ['laundry', 'beater'], solid: ['lada', 'lada', 'containers', 'kvass'], stumble: ['puddle', 'dogs'], wall: ['pipe', 'laundry', 'beater', 'beater_low', 'laundry'], mover: ['babushka', 'babushka', 'lada_moving'], roof: ['kiosk'], grindLong: 'pipe_long', launch: ['rocket', 'salut'] },
+    garages: { low: ['tyres', 'barrier_low', 'concrete', 'pipe'], over: ['barrier'], solid: ['lada', 'lada', 'containers'], stumble: ['puddle', 'puddle', 'dogs'], wall: ['barrier', 'barrier_low', 'tyres', 'barrier'], mover: ['lada_moving'], roof: ['kiosk'], grindLong: 'pipe_long', launch: ['salut'] },
+    market:  { low: ['tyres', 'concrete', 'manhole'], over: ['laundry', 'barrier'], solid: ['kiosk', 'kvass', 'containers', 'lada'], stumble: ['puddle', 'dogs'], wall: ['barrier', 'laundry', 'concrete'], mover: ['babushka', 'lada_moving'], roof: ['kiosk'], grindLong: 'divider', launch: ['salut'] },
+    railway: { low: ['concrete', 'pipe', 'barrier_low'], over: ['barrier'], solid: ['containers', 'lada', 'kvass'], stumble: ['puddle', 'dogs'], wall: ['barrier', 'barrier_low', 'pipe'], mover: ['tram'], roof: ['elektrichka'], grindLong: 'pipe_long', launch: ['salut'] },
+    prospekt:{ low: ['railing', 'railing', 'concrete', 'barrier_low', 'manhole'], over: ['banner', 'barrier'], solid: ['lada', 'kiosk', 'kvass', 'tram_stop'], stumble: ['puddle'], wall: ['railing', 'banner', 'barrier_low', 'railing'], mover: ['tram', 'tram', 'trolleybus_moving', 'lada_moving'], roof: ['tram_parked'], grindLong: 'divider', launch: ['salut'] },
   };
-  POOLS.railway.solid = ['containers', 'lada', 'kvass'];
+  POOLS.railway.mover = ['elektrichka_moving'];
 
   // ------------------------------------------------------------------ physics constants (shared with validator)
   const PHYS = { g: 26, gFall: 32.5, vj: 9.4, roll: 0.6, shift: 0.16, h: 1.8, hRoll: 0.9 }; // matches core: apex ~1.7m, airtime ~0.68s
