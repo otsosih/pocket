@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Две камеры</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#000;color:#fff;overflow:hidden;
+    font:15px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000}
+  .src{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+
+  #grid{position:fixed;inset:0;pointer-events:none;display:none;
+    background:
+      linear-gradient(to right,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% + .5px),transparent calc(33.33% + .5px),
+                               transparent calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% + .5px),transparent calc(66.66% + .5px)),
+      linear-gradient(to bottom,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% + .5px),transparent calc(33.33% + .5px),
+                                transparent calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% + .5px),transparent calc(66.66% + .5px))}
+  #grid.on{display:block}
+
+  .top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;
+    padding:calc(env(safe-area-inset-top) + 10px) 14px 10px}
+  .top .grp{display:flex;gap:10px}
+  .ic{width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.4);display:grid;place-items:center;
+    font-size:13px;font-weight:600;transition:background .2s,color .2s}
+  .ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .ic.on{background:#ffd60a;color:#000}
+  .ic.hide{display:none}
+
+  #recTime{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 16px);
+    background:#ff3b30;padding:4px 10px;border-radius:6px;font-variant-numeric:tabular-nums;font-weight:600;display:none}
+  #recTime.on{display:block}
+
+  .bottom{position:fixed;left:0;right:0;bottom:0;padding:0 24px calc(env(safe-area-inset-bottom) + 22px);
+    display:flex;flex-direction:column;align-items:center;gap:14px;
+    background:linear-gradient(to top,rgba(0,0,0,.55),transparent)}
+  #zoom{min-width:44px;height:32px;padding:0 10px;border-radius:16px;background:rgba(0,0,0,.45);font-weight:600;font-size:13px}
+  #zoom.z{color:#ffd60a}
+  .modes{display:flex;gap:26px;font-size:14px;font-weight:600;letter-spacing:.06em}
+  .modes button{opacity:.65;padding:4px 2px}
+  .modes button.on{opacity:1;color:#ffd60a}
+  .modes.lock{pointer-events:none;opacity:.4}
+  .row{width:100%;max-width:420px;display:flex;justify-content:space-between;align-items:center}
+
+  #thumb{width:52px;height:52px;border-radius:10px;overflow:hidden;background:#222;border:2px solid rgba(255,255,255,.85)}
+  #thumb img,#thumb video{width:100%;height:100%;object-fit:cover;display:block}
+  #thumb.empty{opacity:.35}
+
+  #shutter{width:78px;height:78px;border-radius:50%;border:5px solid #fff;display:grid;place-items:center}
+  #shutter i{display:block;width:62px;height:62px;border-radius:50%;background:#fff;transition:all .2s}
+  #shutter.video i{background:#ff3b30}
+  #shutter.rec i{width:30px;height:30px;border-radius:7px;background:#ff3b30}
+  #shutter:active i{transform:scale(.9)}
+
+  #swap{width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.18);display:grid;place-items:center}
+  #swap svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .35s}
+  #swap.spin svg{transform:rotate(180deg)}
+
+  #count{position:fixed;inset:0;display:none;place-items:center;font-size:120px;font-weight:200;pointer-events:none;
+    text-shadow:0 2px 20px rgba(0,0,0,.6)}
+  #count.on{display:grid}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+  #flash.on{opacity:.9;transition:none}
+
+  #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 64px);transform:translateX(-50%);
+    background:rgba(0,0,0,.75);padding:8px 14px;border-radius:18px;font-size:14px;white-space:nowrap;
+    opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast.on{opacity:1}
+
+  #err{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    padding:30px;text-align:center;background:#000}
+  #err.on{display:flex}
+  #err button,.vbar button{background:#fff;color:#000;padding:10px 20px;border-radius:22px;font-weight:600}
+
+  #viewer{position:fixed;inset:0;background:#000;display:none;flex-direction:column}
+  #viewer.on{display:flex}
+  .vtop{display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px}
+  .vmedia{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+  .vmedia img,.vmedia video{max-width:100%;max-height:100%;object-fit:contain}
+  .vnav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;
+    background:rgba(255,255,255,.15);font-size:22px}
+  .vnav.l{left:10px}.vnav.r{right:10px}
+  .vbar{display:flex;justify-content:center;gap:12px;padding:14px 14px calc(env(safe-area-inset-bottom) + 18px)}
+  .vbar button.del{background:#ff3b30;color:#fff}
+  #vcount{opacity:.7;font-size:14px}
+</style>
+</head>
+<body>
+
+<canvas id="view"></canvas>
+<video class="src" id="vBack" playsinline muted autoplay></video>
+<video class="src" id="vFront" playsinline muted autoplay></video>
+<div id="grid"></div>
+
+<div class="top">
+  <div class="grp">
+    <button class="ic hide" id="bTorch" title="Фонарик">
+      <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+    </button>
+    <button class="ic" id="bTimer" title="Таймер">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>
+    </button>
+    <button class="ic" id="bGrid" title="Сетка">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>
+    </button>
+  </div>
+  <div class="grp">
+    <button class="ic" id="bMirror" title="Зеркалить фронталку">
+      <svg viewBox="0 0 24 24"><path d="M12 3v18M8 7 3 12l5 5V7zM16 7l5 5-5 5V7z"/></svg>
+    </button>
+    <button class="ic hide" id="bLayout" title="Вид второй камеры">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="7" rx="1"/></svg>
+    </button>
+  </div>
+</div>
+<div id="recTime">00:00</div>
+
+<div class="bottom">
+  <button id="zoom">1×</button>
+  <div class="modes" id="modes">
+    <button data-m="video">ВИДЕО</button>
+    <button data-m="photo" class="on">ФОТО</button>
+  </div>
+  <div class="row">
+    <button id="thumb" class="empty"></button>
+    <button id="shutter"><i></i></button>
+    <button id="swap" title="Поменять камеры">
+      <svg viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4"/></svg>
+    </button>
+  </div>
+</div>
+
+<div id="count"></div>
+<div id="flash"></div>
+<div id="toast"></div>
+
+<div id="err">
+  <div id="errText">Нет доступа к камере</div>
+  <button id="retry">Попробовать снова</button>
+</div>
+
+<div id="viewer">
+  <div class="vtop">
+    <button class="ic" id="vClose">✕</button>
+    <span id="vcount"></span>
+    <span style="width:40px"></span>
+  </div>
+  <div class="vmedia" id="vmedia">
+    <button class="vnav l" id="vPrev">‹</button>
+    <button class="vnav r" id="vNext">›</button>
+  </div>
+  <div class="vbar">
+    <button id="vShare">Поделиться</button>
+    <button id="vSave">Скачать</button>
+    <button id="vDel" class="del">Удалить</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('view'), ctx = canvas.getContext('2d');
+  const vids = { back: $('vBack'), front: $('vFront') };
+  const streams = { back: null, front: null };
+
+  const S = {
+    dual: false,          // обе камеры работают одновременно
+    active: 'back',       // какая камера открыта, если одновременно нельзя
+    main: 'back',         // какая камера на весь экран в двойном режиме
+    layout: 'pip',        // pip | big | split | off
+    corner: 'tr',         // угол окошка
+    pos: null,            // текущее положение окошка {x,y}
+    drag: null,
+    mirror: true,
+    zoom: { back: 1, front: 1 },
+    mode: 'photo',
+    timer: 0,             // 0 | 3 | 10
+    torch: false,
+    recording: false,
+    busy: false,
+  };
+  const LAYOUTS = ['pip', 'big', 'split', 'off'];
+
+  // ---------- Камеры ----------
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const stopStream = s => s && s.getTracks().forEach(t => t.stop());
+
+  function openCam(facing, exact) {
+    return navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: exact ? { exact: facing } : { ideal: facing },
+        width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 },
+      },
+    });
+  }
+
+  function attach(key, stream) {
+    stopStream(streams[key] && streams[key] !== stream ? streams[key] : null);
+    streams[key] = stream;
+    vids[key].srcObject = stream;
+    vids[key].play().catch(() => {});
+  }
+
+  function detach(key) {
+    stopStream(streams[key]);
+    streams[key] = null;
+    vids[key].srcObject = null;
+  }
+
+  async function startCams() {
+    $('err').classList.remove('on');
+    detach('back'); detach('front');
+    S.dual = false;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return fail('Браузер не даёт доступ к камере. Открой страницу по https:// в Safari или Chrome.');
+    }
+
+    let back;
+    try { back = await openCam('environment', false); }
+    catch (e) { return fail(e); }
+
+    const bs = back.getVideoTracks()[0].getSettings();
+    if (bs.facingMode === 'user') {           // на устройстве есть только фронталка
+      attach('front', back); S.active = 'front'; S.main = 'front';
+      return afterStart();
+    }
+    attach('back', back);
+    S.active = 'back';
+
+    try {
+      const front = await openCam('user', true);
+      const fs = front.getVideoTracks()[0].getSettings();
+      if (fs.deviceId && fs.deviceId === bs.deviceId) { stopStream(front); return afterStart(); }
+      attach('front', front);
+      await sleep(700);
+      const bt = back.getVideoTracks()[0];
+      if (bt.readyState === 'ended' || bt.muted) {
+        // телефон не умеет держать две камеры сразу — работаем по одной
+        detach('front');
+        attach('back', await openCam('environment', false));
+      } else {
+        S.dual = true;
+      }
+    } catch (e) {
+      detach('front');
+      if (!streams.back || streams.back.getVideoTracks()[0].readyState === 'ended') {
+        try { attach('back', await openCam('environment', false)); } catch (e2) { return fail(e2); }
+      }
+    }
+    afterStart();
+  }
+
+  function afterStart() {
+    $('bLayout').classList.toggle('hide', !S.dual);
+    updateTorchBtn();
+    updateZoomBtn();
+    if (!S.dual) toast('Камеры по очереди: телефон не даёт открыть две сразу');
+  }
+
+  function fail(e) {
+    const name = e && e.name;
+    let t = typeof e === 'string' ? e : 'Не получилось включить камеру.';
+    if (name === 'NotAllowedError') t = 'Доступ к камере запрещён. Разреши камеру в настройках браузера и нажми «Попробовать снова».';
+    if (name === 'NotFoundError') t = 'Камера не найдена.';
+    if (name === 'NotReadableError') t = 'Камера занята другим приложением.';
+    $('errText').textContent = t;
+    $('err').classList.add('on');
+  }
+
+  async function switchSingle() {
+    if (S.busy) return;
+    S.busy = true;
+    const next = S.active === 'back' ? 'front' : 'back';
+    const old = S.active;
+    detach(old);
+    try {
+      const s = await openCam(next === 'back' ? 'environment' : 'user', false);
+      attach(next, s);
+      S.active = next; S.main = next;
+    } catch (e) {
+      toast('Вторая камера недоступна');
+      try { attach(old, await openCam(old === 'back' ? 'environment' : 'user', false)); } catch (_) {}
+    }
+    S.torch = false;
+    updateTorchBtn(); updateZoomBtn();
+    S.busy = false;
+  }
+
+  function swap() {
+    const b = $('swap'); b.classList.toggle('spin');
+    if (S.dual) {
+      S.main = S.main === 'back' ? 'front' : 'back';
+      updateZoomBtn();
+    } else {
+      switchSingle();
+    }
+  }
+
+  // ---------- Рисование ----------
+  function fitCanvas() {
+    if (S.recording) return;
+    const w = innerWidth, h = innerHeight;
+    const long = 1920;
+    if (h >= w) { canvas.height = long; canvas.width = Math.round(long * w / h / 2) * 2; }
+    else { canvas.width = long; canvas.height = Math.round(long * h / w / 2) * 2; }
+    S.pos = null;
+  }
+
+  function drawCover(v, dx, dy, dw, dh, mirror, zoom = 1) {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh || v.readyState < 2) return false;
+    const s = Math.max(dw / vw, dh / vh) * zoom;
+    const sw = dw / s, sh = dh / s;
+    const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+    ctx.save();
+    if (mirror) { ctx.translate(dx + dw, dy); ctx.scale(-1, 1); ctx.drawImage(v, sx, sy, sw, sh, 0, 0, dw, dh); }
+    else ctx.drawImage(v, sx, sy, sw, sh, dx, dy, dw, dh);
+    ctx.restore();
+    return true;
+  }
+
+  const isMirror = key => key === 'front' && S.mirror;
+  const k = () => canvas.width / canvas.getBoundingClientRect().width; // пикселей холста на CSS-пиксель
+
+  function pipSize() {
+    const W = canvas.width, H = canvas.height;
+    const f = S.layout === 'big' ? 0.44 : 0.3;
+    return H >= W ? { w: W * f, h: W * f * 4 / 3 } : { w: H * f * 4 / 3, h: H * f };
+  }
+
+  function cornerPos(c) {
+    const W = canvas.width, H = canvas.height, { w, h } = pipSize(), s = k();
+    const m = 14 * s, top = 72 * s, bot = 210 * s;
+    return {
+      x: c[1] === 'l' ? m : W - w - m,
+      y: c[0] === 't' ? top : H - h - bot,
+    };
+  }
+
+  function nearestCorner(x, y) {
+    const { w, h } = pipSize();
+    const cx = x + w / 2, cy = y + h / 2;
+    return (cy < canvas.height / 2 ? 't' : 'b') + (cx < canvas.width / 2 ? 'l' : 'r');
+  }
+
+  function splitRects() {
+    const W = canvas.width, H = canvas.height;
+    return H >= W
+      ? [{ x: 0, y: 0, w: W, h: H / 2 }, { x: 0, y: H / 2, w: W, h: H / 2 }]
+      : [{ x: 0, y: 0, w: W / 2, h: H }, { x: W / 2, y: 0, w: W / 2, h: H }];
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function frame() {
+    const W = canvas.width, H = canvas.height;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    const main = S.dual ? S.main : S.active;
+    const other = main === 'back' ? 'front' : 'back';
+
+    if (S.dual && S.layout === 'split') {
+      const [a, b] = splitRects();
+      drawCover(vids[main], a.x, a.y, a.w, a.h, isMirror(main), S.zoom[main]);
+      drawCover(vids[other], b.x, b.y, b.w, b.h, isMirror(other));
+      ctx.fillStyle = '#000';
+      if (H >= W) ctx.fillRect(0, H / 2 - 2, W, 4); else ctx.fillRect(W / 2 - 2, 0, 4, H);
+    } else {
+      drawCover(vids[main], 0, 0, W, H, isMirror(main), S.zoom[main]);
+      if (S.dual && S.layout !== 'off') {
+        const { w, h } = pipSize();
+        const target = cornerPos(S.corner);
+        if (!S.pos) S.pos = { ...target };
+        if (!S.drag) { S.pos.x += (target.x - S.pos.x) * 0.25; S.pos.y += (target.y - S.pos.y) * 0.25; }
+        const { x, y } = S.pos, r = Math.min(w, h) * 0.1;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 20;
+        roundRect(x, y, w, h, r); ctx.fillStyle = '#111'; ctx.fill();
+        ctx.restore();
+        ctx.save();
+        roundRect(x, y, w, h, r); ctx.clip();
+        drawCover(vids[other], x, y, w, h, isMirror(other));
+        ctx.restore();
+        roundRect(x, y, w, h, r);
+        ctx.lineWidth = Math.max(3, W * 0.004); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Касания: тап по окошку — поменять, перетаскивание — подвинуть, щипок — зум ----------
+  const pts = new Map();
+  let pinch = null, tapStart = null;
+
+  function toCanvas(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+  }
+
+  function inPip(p) {
+    if (!S.dual || S.layout === 'off' || S.layout === 'split' || !S.pos) return false;
+    const { w, h } = pipSize();
+    return p.x >= S.pos.x && p.x <= S.pos.x + w && p.y >= S.pos.y && p.y <= S.pos.y + h;
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = toCanvas(e);
+    if (pts.size === 1) {
+      tapStart = { ...p, t: Date.now() };
+      if (inPip(p)) S.drag = { dx: p.x - S.pos.x, dy: p.y - S.pos.y, moved: false, sx: p.x, sy: p.y };
+    } else if (pts.size === 2) {
+      S.drag = null; tapStart = null;
+      const [a, b] = [...pts.values()];
+      const main = S.dual ? S.main : S.active;
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: S.zoom[main], key: main };
+    }
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      S.zoom[pinch.key] = Math.min(5, Math.max(1, pinch.z * d / pinch.d));
+      updateZoomBtn();
+      return;
+    }
+    if (S.drag) {
+      const p = toCanvas(e);
+      if (Math.hypot(p.x - S.drag.sx, p.y - S.drag.sy) > 12 * k()) S.drag.moved = true;
+      if (S.drag.moved) {
+        const { w, h } = pipSize();
+        S.pos.x = Math.min(canvas.width - w, Math.max(0, p.x - S.drag.dx));
+        S.pos.y = Math.min(canvas.height - h, Math.max(0, p.y - S.drag.dy));
+      }
+    }
+  });
+
+  function pointerEnd(e) {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; tapStart = null; return; }
+    if (S.drag) {
+      if (S.drag.moved) S.corner = nearestCorner(S.pos.x, S.pos.y);
+      else swap();
+      S.drag = null; tapStart = null;
+      return;
+    }
+    if (tapStart && Date.now() - tapStart.t < 300) {
+      const p = toCanvas(e);
+      const now = Date.now();
+      if (S.dual && S.layout === 'split') {
+        const b = splitRects()[1];
+        if (p.x >= b.x && p.y >= b.y) swap();
+      } else if (now - lastTap < 280) {   // двойной тап по экрану — поменять камеры
+        swap(); lastTap = 0;
+      } else lastTap = now;
+    }
+    tapStart = null;
+  }
+  let lastTap = 0;
+  canvas.addEventListener('pointerup', pointerEnd);
+  canvas.addEventListener('pointercancel', pointerEnd);
+
+  // ---------- Зум ----------
+  function updateZoomBtn() {
+    const main = S.dual ? S.main : S.active;
+    const z = S.zoom[main];
+    $('zoom').textContent = (Math.round(z * 10) / 10).toString().replace('.', ',') + '×';
+    $('zoom').classList.toggle('z', z > 1.01);
+  }
+  $('zoom').onclick = () => {
+    const main = S.dual ? S.main : S.active;
+    const z = S.zoom[main];
+    S.zoom[main] = z < 1.5 ? 2 : z < 2.5 ? 3 : 1;
+    updateZoomBtn();
+  };
+
+  // ---------- Кнопки сверху ----------
+  function updateTorchBtn() {
+    const t = streams.back && streams.back.getVideoTracks()[0];
+    const caps = t && t.getCapabilities ? t.getCapabilities() : {};
+    $('bTorch').classList.toggle('hide', !caps.torch);
+    $('bTorch').classList.toggle('on', S.torch);
+  }
+  $('bTorch').onclick = async () => {
+    const t = streams.back && streams.back.getVideoTracks()[0];
+    if (!t) return;
+    try { await t.applyConstraints({ advanced: [{ torch: !S.torch }] }); S.torch = !S.torch; }
+    catch (_) { toast('Фонарик недоступен'); }
+    updateTorchBtn();
+  };
+
+  $('bTimer').onclick = () => {
+    S.timer = S.timer === 0 ? 3 : S.timer === 3 ? 10 : 0;
+    const b = $('bTimer');
+    b.classList.toggle('on', S.timer > 0);
+    b.innerHTML = S.timer ? S.timer + 'с'
+      : '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>';
+    toast(S.timer ? `Таймер ${S.timer} с` : 'Таймер выключен');
+  };
+
+  $('bGrid').onclick = () => {
+    const on = $('grid').classList.toggle('on');
+    $('bGrid').classList.toggle('on', on);
+  };
+
+  $('bMirror').classList.add('on');
+  $('bMirror').onclick = () => {
+    S.mirror = !S.mirror;
+    $('bMirror').classList.toggle('on', S.mirror);
+    toast(S.mirror ? 'Фронталка зеркальная' : 'Фронталка без зеркала');
+  };
+
+  $('bLayout').onclick = () => {
+    S.layout = LAYOUTS[(LAYOUTS.indexOf(S.layout) + 1) % LAYOUTS.length];
+    S.pos = null;
+    toast({ pip: 'Маленькое окошко', big: 'Большое окошко', split: 'Пополам', off: 'Только одна камера' }[S.layout]);
+  };
+
+  // ---------- Режимы ----------
+  $('modes').onclick = e => {
+    const m = e.target.dataset && e.target.dataset.m;
+    if (!m || S.recording) return;
+    S.mode = m;
+    [...$('modes').children].forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    $('shutter').classList.toggle('video', m === 'video');
+  };
+
+  // ---------- Съёмка ----------
+  let counting = false;
+  async function countdown() {
+    if (!S.timer) return true;
+    counting = true;
+    const c = $('count'); c.classList.add('on');
+    for (let i = S.timer; i > 0; i--) {
+      if (!counting) break;
+      c.textContent = i;
+      await sleep(1000);
+    }
+    c.classList.remove('on');
+    const ok = counting; counting = false;
+    return ok;
+  }
+
+  $('shutter').onclick = async () => {
+    if (counting) { counting = false; return; }        // повторное нажатие отменяет таймер
+    if (S.mode === 'photo') {
+      if (await countdown()) takePhoto();
+    } else if (S.recording) {
+      stopRec();
+    } else if (await countdown()) {
+      startRec();
+    }
+  };
+
+  function takePhoto() {
+    const f = $('flash');
+    f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
+    if (navigator.vibrate) navigator.vibrate(20);
+    canvas.toBlob(b => b && addItem(b, 'photo'), 'image/jpeg', 0.92);
+  }
+
+  let rec = null, chunks = [], recStart = 0, recTimer = null, mic = null;
+
+  function pickMime() {
+    if (!window.MediaRecorder) return null;
+    const list = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+    return list.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  async function startRec() {
+    const mime = pickMime();
+    if (mime === null || !canvas.captureStream) return toast('Этот браузер не умеет записывать видео');
+    const out = canvas.captureStream(30);
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
+      mic.getAudioTracks().forEach(t => out.addTrack(t));
+    } catch (_) { mic = null; toast('Без звука: нет доступа к микрофону'); }
+
+    try {
+      rec = new MediaRecorder(out, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 8_000_000 });
+    } catch (_) {
+      rec = new MediaRecorder(out);
+    }
+    chunks = [];
+    rec.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
+    rec.onstop = () => {
+      const type = (rec.mimeType || mime || 'video/webm').split(';')[0];
+      addItem(new Blob(chunks, { type }), 'video');
+      out.getTracks().forEach(t => t.stop());
+      stopStream(mic); mic = null;
+    };
+    rec.start(1000);
+    S.recording = true;
+    recStart = Date.now();
+    $('shutter').classList.add('rec');
+    $('modes').classList.add('lock');
+    $('recTime').classList.add('on');
+    $('recTime').textContent = '00:00';
+    recTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - recStart) / 1000);
+      $('recTime').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }, 250);
+  }
+
+  function stopRec() {
+    if (!rec) return;
+    S.recording = false;
+    try { rec.stop(); } catch (_) {}
+    clearInterval(recTimer);
+    $('shutter').classList.remove('rec');
+    $('modes').classList.remove('lock');
+    $('recTime').classList.remove('on');
+    fitCanvas();
+  }
+
+  // ---------- Галерея ----------
+  const items = [];
+  let cur = 0;
+
+  function stamp() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
+  function addItem(blob, kind) {
+    const ext = kind === 'photo' ? 'jpg' : blob.type.includes('mp4') ? 'mp4' : 'webm';
+    items.push({ blob, kind, url: URL.createObjectURL(blob), name: `dualcam_${stamp()}.${ext}` });
+    renderThumb();
+  }
+
+  function renderThumb() {
+    const t = $('thumb'), it = items[items.length - 1];
+    t.classList.toggle('empty', !it);
+    t.innerHTML = !it ? '' : it.kind === 'photo'
+      ? `<img src="${it.url}">`
+      : `<video src="${it.url}#t=0.1" muted playsinline preload="metadata"></video>`;
+  }
+
+  function openViewer(i) {
+    if (!items.length) return;
+    cur = Math.max(0, Math.min(items.length - 1, i));
+    const it = items[cur], m = $('vmedia');
+    m.querySelectorAll('img,video').forEach(n => n.remove());
+    const el = document.createElement(it.kind === 'photo' ? 'img' : 'video');
+    el.src = it.url;
+    if (it.kind !== 'photo') { el.controls = true; el.playsInline = true; el.autoplay = true; }
+    m.prepend(el);
+    $('vcount').textContent = `${cur + 1} из ${items.length}`;
+    $('vPrev').style.visibility = cur > 0 ? 'visible' : 'hidden';
+    $('vNext').style.visibility = cur < items.length - 1 ? 'visible' : 'hidden';
+    $('viewer').classList.add('on');
+  }
+  function closeViewer() {
+    $('vmedia').querySelectorAll('img,video').forEach(n => n.remove());
+    $('viewer').classList.remove('on');
+  }
+
+  $('thumb').onclick = () => openViewer(items.length - 1);
+  $('vClose').onclick = closeViewer;
+  $('vPrev').onclick = () => openViewer(cur - 1);
+  $('vNext').onclick = () => openViewer(cur + 1);
+
+  $('vSave').onclick = () => {
+    const it = items[cur]; if (!it) return;
+    const a = document.createElement('a');
+    a.href = it.url; a.download = it.name;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
+  $('vShare').onclick = async () => {
+    const it = items[cur]; if (!it) return;
+    const file = new File([it.blob], it.name, { type: it.blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (_) {}
+    } else {
+      toast('Поделиться нельзя — нажми «Скачать»');
+    }
+  };
+
+  $('vDel').onclick = () => {
+    const it = items[cur]; if (!it) return;
+    URL.revokeObjectURL(it.url);
+    items.splice(cur, 1);
+    renderThumb();
+    if (items.length) openViewer(Math.min(cur, items.length - 1)); else closeViewer();
+  };
+
+  // ---------- Прочее ----------
+  let toastT;
+  function toast(t) {
+    const el = $('toast');
+    el.textContent = t; el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200);
+  }
+
+  $('swap').onclick = swap;
+  $('retry').onclick = startCams;
+  addEventListener('resize', fitCanvas);
+  addEventListener('beforeunload', e => { if (items.length) { e.preventDefault(); e.returnValue = ''; } });
+
+  // после сворачивания телефон часто выключает камеры — включаем обратно
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (S.recording) stopRec(); return; }
+    const dead = ['back', 'front'].some(key => streams[key] && streams[key].getVideoTracks()[0].readyState === 'ended');
+    const none = !streams.back && !streams.front;
+    if (dead || none) startCams();
+  });
+
+  fitCanvas();
+  requestAnimationFrame(frame);
+  startCams();
+})();
+</script>
+</body>
+</html>
