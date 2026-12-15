@@ -12,6 +12,8 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 
+import assistant
+
 st.set_page_config(page_title="Сигналы", page_icon="📈", layout="centered")
 
 PAIRS = {
@@ -105,6 +107,9 @@ c1, c2 = st.columns(2)
 pair = c1.selectbox("Валютная пара", list(PAIRS))
 tf = c2.selectbox("Таймфрейм", list(TIMEFRAMES))
 
+# Блок ассистента стоит наверху страницы, а заполняется в конце, когда известен контекст.
+assistant_box = st.container(border=True)
+
 if st.button("🔄 Обновить", use_container_width=True):
     load.clear()
 
@@ -116,6 +121,8 @@ if raw is None:
         f"Нет данных по {pair} · {tf}. Возможно, рынок закрыт (выходные) или у Yahoo "
         "нет внутридневных котировок по этой паре. Попробуй другой таймфрейм или пару."
     )
+    with assistant_box:
+        assistant.render(f"Пара {pair}, таймфрейм {tf}: котировок сейчас нет.")
     st.stop()
 
 df = add_indicators(raw).dropna()
@@ -152,3 +159,12 @@ st.dataframe(
     use_container_width=True,
 )
 st.caption("Прошлые результаты не гарантируют будущих. Мало сигналов — статистика ненадёжна.")
+
+signal_name = "ВВЕРХ" if up.iloc[-1] else "ВНИЗ" if down.iloc[-1] else "нет сигнала"
+with assistant_box:
+    assistant.render(
+        f"Пара {pair}, таймфрейм {tf}. Сигнал: {signal_name}. Цена {fmt(last['Close'])}, "
+        f"RSI(14) {last['rsi']:.1f}, тренд EMA {'вверх' if last['ema_fast'] > last['ema_slow'] else 'вниз'}. "
+        "Стратегия: отскок по RSI и полосам Боллинджера (ВВЕРХ при RSI<30 и цене под нижней полосой, "
+        "ВНИЗ при RSI>70 и цене над верхней)."
+    )
