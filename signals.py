@@ -6,7 +6,8 @@ CHAT_ID = os.environ["CHAT_ID"]
 TWELVE_KEY = os.environ.get("TWELVE_KEY", "")
 
 CRYPTO = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT"]
-FOREX = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD", "EUR/JPY"]
+FOREX = ["EUR/CHF", "USD/CHF", "CAD/JPY", "EUR/GBP", "AUD/JPY", "USD/CAD"]
+
 DE = timezone(timedelta(hours=1))
 
 
