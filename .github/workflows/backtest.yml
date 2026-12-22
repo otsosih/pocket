@@ -2,17 +2,18 @@ name: backtest-data
 on:
   push:
     branches: [backtest-data]
+permissions:
+  contents: read
+  actions: read
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: pip install requests && python bt/fetch.py
-        env:
-          TWELVE_KEY: ${{ secrets.TWELVE_KEY }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: data
-          path: data.json.gz
-          retention-days: 1
+          run-id: 51119810651
+          github-token: ${{ github.token }}
+      - run: node bt/bt.js
