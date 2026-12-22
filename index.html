@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pocket Signals</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    background: #0b0f1a; color: #fff; padding: 16px; min-height: 100vh;
+  }
+  h1 { font-size: 22px; text-align: center; margin-bottom: 4px; }
+  .sub { text-align: center; color: #7a8599; font-size: 13px; margin-bottom: 16px; }
+  .section { color: #7a8599; font-size: 12px; margin: 12px 0 6px; text-transform: uppercase; }
+  .pairs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pair {
+    background: #161c2c; border: 1px solid #222b40; border-radius: 12px;
+    padding: 10px 4px; text-align: center; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: .2s;
+  }
+  .pair.active { border-color: #4f7cff; background: #1c2747; }
+  #chart { height: 220px; margin-top: 16px; border-radius: 12px; overflow: hidden; }
+  .btn {
+    width: 100%; padding: 16px; border: none; border-radius: 14px; margin-top: 12px;
+    font-size: 17px; font-weight: 700; color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, #4f7cff, #7b4fff);
+  }
+  .btn.secondary { background: #161c2c; border: 1px solid #222b40; font-size: 15px; }
+  .btn:disabled { opacity: .5; }
+  #loader { display: none; text-align: center; margin-top: 20px; }
+  .spinner {
+    width: 46px; height: 46px; margin: 0 auto 10px; border-radius: 50%;
+    border: 4px solid #222b40; border-top-color: #4f7cff; animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .bar { height: 6px; background: #222b40; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: #4f7cff; transition: width .3s; }
+  #card {
+    display: none; margin-top: 20px; padding: 20px; border-radius: 18px;
+    text-align: center; background: #161c2c; border: 2px solid #222b40;
+  }
+  #card.up { border-color: #16c784; box-shadow: 0 0 30px #16c78440; }
+  #card.down { border-color: #ea3943; box-shadow: 0 0 30px #ea394340; }
+  .dir { font-size: 38px; font-weight: 800; margin: 8px 0; }
+  .up .dir { color: #16c784; } .down .dir { color: #ea3943; }
+  .info { color: #7a8599; font-size: 14px; line-height: 1.6; }
+  .timer { font-size: 44px; font-weight: 800; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .go { animation: pulse .5s infinite alternate; }
+  @keyframes pulse { to { transform: scale(1.08); } }
+  .note { color: #7a8599; font-size: 11px; text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<h1>⚡ Pocket Signals</h1>
+<div class="sub">Сигналы на 5 минут • RSI + EMA 50</div>
+
+<div class="section">Криптовалюта</div>
+<div class="pairs" id="crypto"></div>
+<div class="section">Валюты</div>
+<div class="pairs" id="forex"></div>
+
+<div id="chart"></div>
+
+<button class="btn" id="findBtn">🔍 Найти сигнал</button>
+<button class="btn secondary" id="scanBtn">📡 Сканировать все пары</button>
+
+<div id="loader">
+  <div class="spinner"></div>
+  <div id="loaderText">Анализирую рынок…</div>
+  <div class="bar"><div id="barFill"></div></div>
+</div>
+
+<div id="card">
+  <div class="info" id="cardPair"></div>
+  <div class="dir" id="cardDir"></div>
+  <div class="info" id="cardInfo"></div>
+  <div class="timer" id="timer"></div>
+  <div class="info" id="timerText"></div>
+</div>
+
+<div class="note">Сигналы не гарантируют прибыль. Сначала проверь на демо-счёте.</div>
+
+<script>
+// ====== НАСТРОЙКИ ======
+const TWELVE_KEY = "КЛЮЧ_TWELVE_DATA";
+const CRYPTO = ["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","BNBUSDT","DOGEUSDT"];
+const FOREX  = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","EUR/JPY"];
+// =======================
+
+const tg = window.Telegram.WebApp;
+tg.ready(); tg.expand();
+
+let selected = CRYPTO[0];
+let timerInterval = null;
+
+// --- кнопки пар ---
+function renderPairs() {
+  for (const [id, list] of [["crypto", CRYPTO], ["forex", FOREX]]) {
+    const box = document.getElementById(id);
+    box.innerHTML = "";
+    list.forEach(p => {
+      const el = document.createElement("div");
+      el.className = "pair" + (p === selected ? " active" : "");
+      el.textContent = p.replace("USDT", "/USDT");
+      el.onclick = () => { selected = p; renderPairs(); loadChart(p); hapt("light"); };
+      box.appendChild(el);
+    });
+  }
+}
+
+function hapt(type) { try { tg.HapticFeedback.impactOccurred(type); } catch(e) {} }
+
+// --- получение свечей ---
+async function getCandles(sym) {
+  if (CRYPTO.includes(sym)) {
+    const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=5m&limit=120`);
+    const d = await r.json();
+    return d.slice(0, -1).map(k => ({   // без последней незакрытой свечи
+      time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4]
+    }));
+  } else {
+    const r = await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=5min&outputsize=120&timezone=UTC&apikey=${TWELVE_KEY}`);
+    const d = await r.json();
+    if (!d.values) throw new Error(d.message || "Ошибка Twelve Data");
+    return d.values.slice(1).reverse().map(v => ({
+      time: Date.parse(v.datetime.replace(" ", "T") + "Z") / 1000,
+      open: +v.open, high: +v.high, low: +v.low, close: +v.close
+    }));
+  }
+}
+
+// --- индикаторы ---
+function ema(data, period) {
+  const k = 2 / (period + 1), out = [data[0]];
+  for (let i = 1; i < data.length; i++) out.push(data[i] * k + out[i-1] * (1 - k));
+  return out;
+}
+function rsi(data, period = 14) {
+  let g = 0, l = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = data[i] - data[i-1]; d > 0 ? g += d : l -= d;
+  }
+  g /= period; l /= period;
+  const out = [];
+  for (let i = period + 1; i < data.length; i++) {
+    const d = data[i] - data[i-1];
+    g = (g * (period - 1) + Math.max(d, 0)) / period;
+    l = (l * (period - 1) + Math.max(-d, 0)) / period;
+    out.push(l === 0 ? 100 : 100 - 100 / (1 + g / l));
+  }
+  return out;
+}
+function getSignal(candles) {
+  const c = candles.map(x => x.close);
+  if (c.length < 60) return null;
+  const e50 = ema(c, 50), r = rsi(c);
+  const price = c.at(-1), r1 = r.at(-1), r0 = r.at(-2);
+  if (price > e50.at(-1) && r0 < 40 && r1 >= 40) return { dir: "up", rsi: r1, price };
+  if (price < e50.at(-1) && r0 > 60 && r1 <= 60) return { dir: "down", rsi: r1, price };
+  return null;
+}
+
+// --- график ---
+const chart = LightweightCharts.createChart(document.getElementById("chart"), {
+  layout: { background: { color: "#161c2c" }, textColor: "#7a8599" },
+  grid: { vertLines: { color: "#1c2336" }, horzLines: { color: "#1c2336" } },
+  timeScale: { timeVisible: true },
+});
+const series = chart.addCandlestickSeries({
+  upColor: "#16c784", downColor: "#ea3943", borderVisible: false,
+  wickUpColor: "#16c784", wickDownColor: "#ea3943",
+});
+async function loadChart(sym) {
+  try { series.setData(await getCandles(sym)); chart.timeScale().fitContent(); }
+  catch (e) { console.log(e); }
+}
+
+// --- анимация загрузки ---
+function showLoader(text) {
+  document.getElementById("card").style.display = "none";
+  document.getElementById("loader").style.display = "block";
+  document.getElementById("loaderText").textContent = text;
+  document.getElementById("barFill").style.width = "0";
+}
+function setProgress(p) { document.getElementById("barFill").style.width = p + "%"; }
+function hideLoader() { document.getElementById("loader").style.display = "none"; }
+function lockButtons(v) {
+  document.getElementById("findBtn").disabled = v;
+  document.getElementById("scanBtn").disabled = v;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// --- карточка сигнала + отсчёт ---
+function showSignal(sym, sig) {
+  hideLoader();
+  const card = document.getElementById("card");
+  card.className = sig.dir;
+  card.style.display = "block";
+  document.getElementById("cardPair").textContent = sym.replace("USDT", "/USDT");
+  document.getElementById("cardDir").textContent = sig.dir === "up" ? "⬆️ ВВЕРХ" : "⬇️ ВНИЗ";
+  document.getElementById("cardInfo").innerHTML =
+    `Время сделки: <b>5 минут</b><br>Цена: ${sig.price} • RSI: ${sig.rsi.toFixed(1)}`;
+  tg.HapticFeedback.notificationOccurred("success");
+  startCountdown();
+}
+function startCountdown() {
+  clearInterval(timerInterval);
+  const timer = document.getElementById("timer"), txt = document.getElementById("timerText");
+  timer.classList.remove("go");
+  const target = Math.ceil(Date.now() / 300000) * 300000; // начало следующей 5-мин свечи
+  timerInterval = setInterval(() => {
+    const left = Math.round((target - Date.now()) / 1000);
+    if (left > 0) {
+      timer.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+      txt.textContent = "Открой пару и приготовься. Вход в начале свечи";
+      if (left <= 3) hapt("heavy");
+    } else {
+      clearInterval(timerInterval);
+      timer.textContent = "ЖМИ СЕЙЧАС!";
+      timer.classList.add("go");
+      txt.textContent = "Открывай сделку на 5 минут";
+      tg.HapticFeedback.notificationOccurred("warning");
+      setTimeout(() => timer.classList.remove("go"), 10000);
+    }
+  }, 250);
+}
+function noSignal(text) {
+  hideLoader();
+  tg.showAlert(text);
+}
+
+// --- поиск по одной паре ---
+document.getElementById("findBtn").onclick = async () => {
+  lockButtons(true); hapt("medium");
+  showLoader(`Анализирую ${selected}…`);
+  try {
+    for (let p = 0; p <= 100; p += 20) { setProgress(p); await sleep(250); }
+    const candles = await getCandles(selected);
+    series.setData(candles);
+    const sig = getSignal(candles);
+    sig ? showSignal(selected, sig)
+        : noSignal("Сейчас по этой паре сигнала нет. Попробуй другую или «Сканировать все пары».");
+  } catch (e) { noSignal("Ошибка: " + e.message); }
+  lockButtons(false);
+};
+
+// --- сканирование всех пар ---
+document.getElementById("scanBtn").onclick = async () => {
+  lockButtons(true); hapt("medium");
+  const all = [...CRYPTO, ...FOREX];
+  let found = null;
+  for (let i = 0; i < all.length; i++) {
+    showLoader(`Сканирую ${all[i]}… (${i + 1}/${all.length})`);
+    setProgress(((i + 1) / all.length) * 100);
+    try {
+      const candles = await getCandles(all[i]);
+      const sig = getSignal(candles);
+      if (sig) { found = [all[i], sig, candles]; break; }
+    } catch (e) { console.log(all[i], e); }
+    if (FOREX.includes(all[i])) await sleep(8000); // лимит Twelve Data: 8 запросов/мин
+  }
+  if (found) {
+    selected = found[0]; renderPairs(); series.setData(found[2]);
+    showSignal(found[0], found[1]);
+  } else noSignal("Сейчас сигналов нет ни по одной паре. Попробуй через 5 минут.");
+  lockButtons(false);
+};
+
+renderPairs();
+loadChart(selected);
+</script>
+</body>
+</html>
