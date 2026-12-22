@@ -50,6 +50,12 @@
   .timer { font-size: 44px; font-weight: 800; margin-top: 10px; font-variant-numeric: tabular-nums; }
   .go { animation: pulse .5s infinite alternate; }
   @keyframes pulse { to { transform: scale(1.08); } }
+  #keyBox { display: none; margin-top: 12px; padding: 14px; border-radius: 14px; background: #161c2c; border: 1px solid #4f7cff; }
+  #keyBox input {
+    width: 100%; margin-top: 10px; padding: 12px; border-radius: 10px; font-size: 16px;
+    border: 1px solid #222b40; background: #0b0f1a; color: #fff;
+  }
+  .link { color: #4f7cff; font-size: 13px; text-align: center; margin-top: 10px; cursor: pointer; }
   .note { color: #7a8599; font-size: 11px; text-align: center; margin-top: 18px; }
 </style>
 </head>
@@ -64,11 +70,18 @@
 <div class="pairs" id="crypto"></div>
 <div class="section">Валюты</div>
 <div class="pairs" id="forex"></div>
+<div class="link" id="keyLink"></div>
+<div id="keyBox">
+  <div class="info">Вставь ключ Twelve Data, чтобы работали валютные пары. Он сохранится только на этом телефоне.</div>
+  <input id="keyInput" type="text" placeholder="Ключ Twelve Data" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button class="btn" id="keySave">Сохранить ключ</button>
+</div>
 
 <div id="chart"></div>
 
 <button class="btn" id="findBtn">🔍 Найти сигнал</button>
 <button class="btn secondary" id="scanBtn">📡 Сканировать все пары</button>
+<div class="link" id="scanInfo"></div>
 
 <div id="loader">
   <div class="spinner"></div>
@@ -88,9 +101,12 @@
 
 <script>
 // ====== НАСТРОЙКИ ======
-const TWELVE_KEY = "КЛЮЧ_TWELVE_DATA";
 const CRYPTO = ["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","BNBUSDT","DOGEUSDT"];
-const FOREX  = ["EUR/CHF","USD/CHF","CAD/JPY","EUR/GBP","AUD/JPY","USD/CAD"];
+// первые шесть участвуют в сканировании, остальные можно проверять кнопкой «Найти сигнал»
+const FOREX_SCAN = ["EUR/CHF","USD/CHF","CAD/JPY","EUR/GBP","AUD/JPY","USD/CAD"];
+const FOREX = [...FOREX_SCAN,
+  "EUR/USD","GBP/USD","USD/JPY","AUD/USD","EUR/JPY","GBP/JPY","CHF/JPY","AUD/CAD","AUD/CHF",
+  "CAD/CHF","GBP/AUD","GBP/CAD","GBP/CHF","EUR/AUD","EUR/CAD"];
 
 // =======================
 
@@ -102,12 +118,35 @@ const TFS = [
   { min: 5,  label: "5 минут" },
   { min: 15, label: "15 минут" },
 ];
-const HAS_KEY = TWELVE_KEY && TWELVE_KEY !== "КЛЮЧ_TWELVE_DATA";
+
+// ключ Twelve Data хранится только в телефоне, в код его не вписывать
+let twelveKey = "";
+try { twelveKey = localStorage.getItem("twelveKey") || ""; } catch (e) {}
 
 let tf = TFS[1];
 let busy = false;
 let selected = CRYPTO[0];
 let timerInterval = null;
+
+// --- ключ Twelve Data ---
+function renderKey(open) {
+  document.getElementById("keyLink").textContent = twelveKey ? "🔑 Ключ сохранён. Изменить" : "🔑 Подключить валютные пары";
+  document.getElementById("keyBox").style.display = open ? "block" : "none";
+  document.getElementById("scanInfo").textContent =
+    twelveKey ? "Проверит всю крипту и первые 6 валютных пар" : "Проверит только крипту, валютам нужен ключ";
+}
+document.getElementById("keyLink").onclick = () =>
+  renderKey(document.getElementById("keyBox").style.display !== "block");
+document.getElementById("keySave").onclick = () => {
+  const v = document.getElementById("keyInput").value.trim();
+  if (!v) return tg.showAlert("Сначала вставь ключ.");
+  twelveKey = v;
+  try { localStorage.setItem("twelveKey", v); } catch (e) {}
+  document.getElementById("keyInput").value = "";
+  renderKey(false);
+  if (FOREX.includes(selected)) loadChart(selected);
+  tg.showAlert("Ключ сохранён. Теперь выбери валютную пару и нажми «Найти сигнал».");
+};
 
 // --- кнопки интервала ---
 function renderTfs() {
@@ -138,7 +177,14 @@ function renderPairs() {
       const el = document.createElement("div");
       el.className = "pair" + (p === selected ? " active" : "");
       el.textContent = p.replace("USDT", "/USDT");
-      el.onclick = () => { selected = p; renderPairs(); loadChart(p); hapt("light"); };
+      el.onclick = () => { 
+        if (busy) return;
+        selected = p; renderPairs(); hapt("light");
+        clearInterval(timerInterval);
+        document.getElementById("card").style.display = "none";
+        if (FOREX.includes(p) && !twelveKey) { series.setData([]); renderKey(true); }
+        else loadChart(p);
+      };
       box.appendChild(el);
     });
   }
@@ -147,23 +193,47 @@ function renderPairs() {
 function hapt(type) { try { tg.HapticFeedback.impactOccurred(type); } catch(e) {} }
 
 // --- получение свечей ---
+const cache = {};      // чтобы не тратить лимит, пока не закрылась новая свеча
+let calls = [];        // время последних запросов к Twelve Data
+async function waitLimit() {   // не больше 8 запросов в минуту
+  for (;;) {
+    calls = calls.filter(t => Date.now() - t < 61000);
+    if (calls.length < 8) { calls.push(Date.now()); return; }
+    await sleep(500);
+  }
+}
 async function getCandles(sym) {
-  if (CRYPTO.includes(sym)) {
+  const step = tf.min * 60, isCrypto = CRYPTO.includes(sym), id = sym + tf.min;
+  let list;
+  if (isCrypto) {
     const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${tf.min}m&limit=120`);
     const d = await r.json();
-    return d.slice(0, -1).map(k => ({   // без последней незакрытой свечи
-      time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4]
-    }));
+    if (!Array.isArray(d)) throw new Error(d.msg || "Binance не отвечает");
+    list = d.map(k => ({ time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
   } else {
-    if (!HAS_KEY) throw new Error("валютные пары здесь пока не подключены, выбери криптовалюту");
-    const r = await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=${tf.min}min&outputsize=120&timezone=UTC&apikey=${TWELVE_KEY}`);
+    if (!twelveKey) throw new Error("для валютных пар нужен ключ Twelve Data");
+    const c = cache[id];
+    if (c && Date.now() / 1000 < c.at(-1).time + 2 * step) return c;
+    const min = tf.min;
+    await waitLimit();
+    const r = await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=${min}min&outputsize=120&timezone=UTC&apikey=${encodeURIComponent(twelveKey)}`);
     const d = await r.json();
-    if (!d.values) throw new Error(d.message || "Ошибка Twelve Data");
-    return d.values.slice(1).reverse().map(v => ({
+    if (!d.values) {
+      if (d.code === 401) throw new Error("ключ Twelve Data не подошёл, проверь его");
+      if (d.code === 429) throw new Error("закончился лимит Twelve Data, подожди минуту. Если не поможет, лимит на сегодня исчерпан");
+      throw new Error(d.message || "Twelve Data не отвечает");
+    }
+    list = d.values.slice().reverse().map(v => ({
       time: Date.parse(v.datetime.replace(" ", "T") + "Z") / 1000,
       open: +v.open, high: +v.high, low: +v.low, close: +v.close
     }));
   }
+  const now = Date.now() / 1000;
+  list = list.filter(c => c.time + step <= now);   // только закрытые свечи
+  if (!list.length || now - (list.at(-1).time + step) > Math.max(3 * step, 300))
+    throw new Error("нет свежих котировок, рынок сейчас закрыт");
+  if (!isCrypto) cache[id] = list;
+  return list;
 }
 
 // --- индикаторы ---
@@ -208,8 +278,12 @@ const series = chart.addCandlestickSeries({
   wickUpColor: "#16c784", wickDownColor: "#ea3943",
 });
 async function loadChart(sym) {
-  try { series.setData(await getCandles(sym)); chart.timeScale().fitContent(); }
-  catch (e) { console.log(e); }
+  const t = tf;
+  try {
+    const d = await getCandles(sym);
+    if (sym !== selected || t !== tf) return;   // уже выбрали другую пару
+    series.setData(d); chart.timeScale().fitContent();
+  } catch (e) { console.log(e); }
 }
 
 // --- анимация загрузки ---
@@ -269,6 +343,7 @@ function noSignal(text) {
 
 // --- поиск по одной паре ---
 document.getElementById("findBtn").onclick = async () => {
+  if (FOREX.includes(selected) && !twelveKey) return renderKey(true);
   lockButtons(true); hapt("medium");
   showLoader(`Анализирую ${selected}…`);
   try {
@@ -285,8 +360,8 @@ document.getElementById("findBtn").onclick = async () => {
 // --- сканирование всех пар ---
 document.getElementById("scanBtn").onclick = async () => {
   lockButtons(true); hapt("medium");
-  const all = HAS_KEY ? [...CRYPTO, ...FOREX] : CRYPTO; // без ключа валюты не сканируем
-  let found = null;
+  const all = twelveKey ? [...CRYPTO, ...FOREX_SCAN] : CRYPTO; // без ключа валюты не сканируем
+  let found = null, failed = 0, lastErr = "";
   for (let i = 0; i < all.length; i++) {
     showLoader(`Сканирую ${all[i]}… (${i + 1}/${all.length})`);
     setProgress(((i + 1) / all.length) * 100);
@@ -294,16 +369,17 @@ document.getElementById("scanBtn").onclick = async () => {
       const candles = await getCandles(all[i]);
       const sig = getSignal(candles);
       if (sig) { found = [all[i], sig, candles]; break; }
-    } catch (e) { console.log(all[i], e); }
-    if (FOREX.includes(all[i])) await sleep(8000); // лимит Twelve Data: 8 запросов/мин
+    } catch (e) { failed++; lastErr = e.message; console.log(all[i], e); }
   }
   if (found) {
     selected = found[0]; renderPairs(); series.setData(found[2]);
     showSignal(found[0], found[1]);
-  } else noSignal("Сейчас сигналов нет ни по одной паре. Попробуй через " + tf.label.replace("минута", "минуту") + ".");
+  } else if (failed) noSignal(`Сигналов нет, но проверить удалось не всё: ${all.length - failed} из ${all.length}. Причина: ${lastErr}.`);
+  else noSignal("Сейчас сигналов нет ни по одной паре. Попробуй через " + tf.label.replace("минута", "минуту") + ".");
   lockButtons(false);
 };
 
+renderKey(false);
 renderTfs();
 renderPairs();
 loadChart(selected);
