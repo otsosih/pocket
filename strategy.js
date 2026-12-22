@@ -51,16 +51,25 @@
     }
     return { cl, e9: ema(cl, 9), e21: ema(cl, 21), e50: ema(cl, 50), rsi: rsi(cl, 14), bb: boll(cl, 20, 2), hist: mac.map((x, i) => x - sg[i]), ao: s5.map((x, i) => x - s34[i]), k: sma(rawK, 3), cci, atr, sar: sar(c) };
   }
-  // голоса на свече i: 1 = вверх, -1 = вниз, 0 = молчит
+  // Голоса на свече i: 1 = вверх, -1 = вниз, 0 = молчит.
+  // Все семь ищут разворот: на истории вход против сильного движения работал лучше, чем вход по тренду.
+  const NAMES = { bb: "Боллинджер", rsi: "RSI 14", stoch: "Стохастик", cci: "CCI 20", dist: "Отрыв от EMA 50", streak: "Серия свечей", big: "Резкая свеча" };
   function votes(c, I, i) {
-    const s = x => x > 0 ? 1 : x < 0 ? -1 : 0, lo = (v, a, b) => v < a ? 1 : v > b ? -1 : 0, cl = I.cl, b = I.bb;
-    let st = 0; for (let j = i; j > i - 6; j--) { const d = s(c[j].close - c[j].open); if (!d || (st && d !== s(st))) break; st += d; }
+    const s = x => x > 0 ? 1 : x < 0 ? -1 : 0, lo = (v, a, b) => v < a ? 1 : v > b ? -1 : 0, cl = I.cl[i], a = I.atr[i] || 1e-9;
+    let st = 0;
+    for (let j = i; j > i - 6 && j >= 0; j--) { const d = s(c[j].close - c[j].open); if (!d || (st && d !== s(st))) break; st += d; }
     return {
-      ema: s(I.e9[i] - I.e21[i]), ema50: s(cl[i] - I.e50[i]), macd: s(I.hist[i]), ao: s(I.ao[i] - I.ao[i - 1]), sar: I.sar[i],
-      bbOut: cl[i] > b.up[i] ? -1 : cl[i] < b.lo[i] ? 1 : 0,
-      bbBack: (cl[i - 1] > b.up[i - 1] || c[i].high > b.up[i]) && cl[i] < b.up[i] && cl[i] < c[i].open ? -1 : (cl[i - 1] < b.lo[i - 1] || c[i].low < b.lo[i]) && cl[i] > b.lo[i] && cl[i] > c[i].open ? 1 : 0,
-      rsi: lo(I.rsi[i], 30, 70), stoch: lo(I.k[i], 20, 80), cci: lo(I.cci[i], -100, 100), streak: Math.abs(st) >= 3 ? -s(st) : 0
+      bb: cl > I.bb.up[i] ? -1 : cl < I.bb.lo[i] ? 1 : 0,
+      rsi: lo(I.rsi[i], 30, 70), stoch: lo(I.k[i], 20, 80), cci: lo(I.cci[i], -100, 100),
+      dist: lo((cl - I.e50[i]) / a, -3, 3), streak: Math.abs(st) >= 3 ? -s(st) : 0,
+      big: lo((c[i].close - c[i].open) / a, -1.5, 1.5)
     };
   }
-  root.Strategy = { indicators, votes };
+  // Решение: направление есть всегда, level показывает силу (2 сильный, 1 средний, 0 слабый)
+  function decide(c, I, i) {
+    const v = votes(c, I, i), score = Object.values(v).reduce((x, y) => x + y, 0), n = Math.abs(score);
+    const dir = score ? Math.sign(score) : (I.cl[i] > I.bb.mid[i] ? -1 : 1);
+    return { votes: v, score, dir, level: n >= 5 ? 2 : n >= 3 ? 1 : 0 };
+  }
+  root.Strategy = { indicators, votes, decide, NAMES };
 })(typeof module !== "undefined" ? module.exports : window);

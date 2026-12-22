@@ -16,4 +16,4 @@ jobs:
           name: data
           run-id: 51119810651
           github-token: ${{ github.token }}
-      - run: node bt/bt.js
+      - run: node bt/bt2.js
