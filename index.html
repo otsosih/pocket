@@ -55,7 +55,10 @@
 </head>
 <body>
 <h1>⚡ Pocket Signals</h1>
-<div class="sub">Сигналы на 5 минут • RSI + EMA 50</div>
+<div class="sub">Сигналы на <span id="subTf"></span> • RSI + EMA 50</div>
+
+<div class="section">Интервал</div>
+<div class="pairs" id="tfs"></div>
 
 <div class="section">Криптовалюта</div>
 <div class="pairs" id="crypto"></div>
@@ -94,8 +97,37 @@ const FOREX  = ["EUR/CHF","USD/CHF","CAD/JPY","EUR/GBP","AUD/JPY","USD/CAD"];
 const tg = window.Telegram.WebApp;
 tg.ready(); tg.expand();
 
+const TFS = [
+  { min: 1,  label: "1 минута" },
+  { min: 5,  label: "5 минут" },
+  { min: 15, label: "15 минут" },
+];
+const HAS_KEY = TWELVE_KEY && TWELVE_KEY !== "КЛЮЧ_TWELVE_DATA";
+
+let tf = TFS[1];
+let busy = false;
 let selected = CRYPTO[0];
 let timerInterval = null;
+
+// --- кнопки интервала ---
+function renderTfs() {
+  document.getElementById("subTf").textContent = tf.label.replace("минута", "минуту");
+  const box = document.getElementById("tfs");
+  box.innerHTML = "";
+  TFS.forEach(t => {
+    const el = document.createElement("div");
+    el.className = "pair" + (t === tf ? " active" : "");
+    el.textContent = t.label;
+    el.onclick = () => {
+      if (busy || t === tf) return;
+      tf = t;
+      clearInterval(timerInterval);   // старый сигнал был для другого интервала
+      document.getElementById("card").style.display = "none";
+      renderTfs(); loadChart(selected); hapt("light");
+    };
+    box.appendChild(el);
+  });
+}
 
 // --- кнопки пар ---
 function renderPairs() {
@@ -117,13 +149,14 @@ function hapt(type) { try { tg.HapticFeedback.impactOccurred(type); } catch(e) {
 // --- получение свечей ---
 async function getCandles(sym) {
   if (CRYPTO.includes(sym)) {
-    const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=5m&limit=120`);
+    const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${tf.min}m&limit=120`);
     const d = await r.json();
     return d.slice(0, -1).map(k => ({   // без последней незакрытой свечи
       time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4]
     }));
   } else {
-    const r = await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=5min&outputsize=120&timezone=UTC&apikey=${TWELVE_KEY}`);
+    if (!HAS_KEY) throw new Error("валютные пары здесь пока не подключены, выбери криптовалюту");
+    const r = await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=${tf.min}min&outputsize=120&timezone=UTC&apikey=${TWELVE_KEY}`);
     const d = await r.json();
     if (!d.values) throw new Error(d.message || "Ошибка Twelve Data");
     return d.values.slice(1).reverse().map(v => ({
@@ -189,6 +222,7 @@ function showLoader(text) {
 function setProgress(p) { document.getElementById("barFill").style.width = p + "%"; }
 function hideLoader() { document.getElementById("loader").style.display = "none"; }
 function lockButtons(v) {
+  busy = v;
   document.getElementById("findBtn").disabled = v;
   document.getElementById("scanBtn").disabled = v;
 }
@@ -203,7 +237,7 @@ function showSignal(sym, sig) {
   document.getElementById("cardPair").textContent = sym.replace("USDT", "/USDT");
   document.getElementById("cardDir").textContent = sig.dir === "up" ? "⬆️ ВВЕРХ" : "⬇️ ВНИЗ";
   document.getElementById("cardInfo").innerHTML =
-    `Время сделки: <b>5 минут</b><br>Цена: ${sig.price} • RSI: ${sig.rsi.toFixed(1)}`;
+    `Время сделки: <b>${tf.label}</b><br>Цена: ${sig.price} • RSI: ${sig.rsi.toFixed(1)}`;
   tg.HapticFeedback.notificationOccurred("success");
   startCountdown();
 }
@@ -211,7 +245,7 @@ function startCountdown() {
   clearInterval(timerInterval);
   const timer = document.getElementById("timer"), txt = document.getElementById("timerText");
   timer.classList.remove("go");
-  const target = Math.ceil(Date.now() / 300000) * 300000; // начало следующей 5-мин свечи
+  const target = Math.ceil(Date.now() / (tf.min * 60000)) * tf.min * 60000; // начало следующей свечи
   timerInterval = setInterval(() => {
     const left = Math.round((target - Date.now()) / 1000);
     if (left > 0) {
@@ -222,7 +256,7 @@ function startCountdown() {
       clearInterval(timerInterval);
       timer.textContent = "ЖМИ СЕЙЧАС!";
       timer.classList.add("go");
-      txt.textContent = "Открывай сделку на 5 минут";
+      txt.textContent = "Открывай сделку на " + tf.label.replace("минута", "минуту");
       tg.HapticFeedback.notificationOccurred("warning");
       setTimeout(() => timer.classList.remove("go"), 10000);
     }
@@ -251,7 +285,7 @@ document.getElementById("findBtn").onclick = async () => {
 // --- сканирование всех пар ---
 document.getElementById("scanBtn").onclick = async () => {
   lockButtons(true); hapt("medium");
-  const all = [...CRYPTO, ...FOREX];
+  const all = HAS_KEY ? [...CRYPTO, ...FOREX] : CRYPTO; // без ключа валюты не сканируем
   let found = null;
   for (let i = 0; i < all.length; i++) {
     showLoader(`Сканирую ${all[i]}… (${i + 1}/${all.length})`);
@@ -266,10 +300,11 @@ document.getElementById("scanBtn").onclick = async () => {
   if (found) {
     selected = found[0]; renderPairs(); series.setData(found[2]);
     showSignal(found[0], found[1]);
-  } else noSignal("Сейчас сигналов нет ни по одной паре. Попробуй через 5 минут.");
+  } else noSignal("Сейчас сигналов нет ни по одной паре. Попробуй через " + tf.label.replace("минута", "минуту") + ".");
   lockButtons(false);
 };
 
+renderTfs();
 renderPairs();
 loadChart(selected);
 </script>
