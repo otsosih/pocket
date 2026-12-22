@@ -89,7 +89,8 @@ for s in CRYPTO:
     except Exception as e:
         print(s, e)
 
-if TWELVE_KEY:
+if TWELVE_KEY and datetime.now(timezone.utc).weekday() < 5 and 7 <= datetime.now(timezone.utc).hour < 17:
+
     for s in FOREX:
         try:
             check(s, forex_candles(s))
