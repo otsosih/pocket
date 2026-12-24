@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0d14">
+<title>Лазертаг</title>
+<style>
+  :root { color-scheme: dark; --hot: #ff6a1f; --me: #37e39b; --bad: #ff3d52; --line: #2a3244; }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #0a0d14; color: #fff;
+    font: 16px/1.4 -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  [hidden] { display: none !important; }
+  video, #view { position: fixed; inset: 0; width: 100%; height: 100%; }
+  video { object-fit: cover; }
+  #view { touch-action: none; }
+
+  .panel { position: fixed; inset: 0; z-index: 5; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #0a0d14f2;
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+  .box { max-width: 440px; margin: 0 auto; display: grid; gap: 14px; }
+  h1 { font-size: 34px; line-height: 1.05; letter-spacing: -.02em; }
+  h2 { font-size: 24px; line-height: 1.15; }
+  p, small { color: #a9b3c6; }
+  small { font-size: 13px; display: block; }
+  label { display: grid; gap: 6px; font-weight: 600; }
+  input[type=text] { font: inherit; font-size: 18px; color: #fff; background: #151b28; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; width: 100%; -webkit-user-select: text; user-select: text; }
+  .bands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .bands button { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 15px; color: #fff; text-align: left; background: #151b28; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; min-height: 44px; }
+  .bands button[aria-pressed=true] { border-color: #fff; background: #222b3d; }
+  .bands i { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid #fff6; }
+  .check { display: flex; align-items: center; gap: 10px; font-weight: 400; min-height: 44px; }
+  .check input { width: 22px; height: 22px; accent-color: var(--hot); flex: none; }
+  .main, .alt { font: inherit; font-weight: 700; font-size: 18px; border: 0; border-radius: 14px; padding: 15px; min-height: 52px; color: #160800; background: var(--hot); }
+  .alt { color: #fff; background: #222b3d; }
+  button:disabled { opacity: .5; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .err { color: #ffb3bb; background: #3a1119; border-radius: 12px; padding: 12px 14px; }
+  .bar { height: 10px; border-radius: 9px; background: #222b3d; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--hot); }
+  #qr { background: #fff; border-radius: 16px; padding: 14px; width: min(260px, 60vh); justify-self: center; }
+  #qr svg { display: block; width: 100%; height: auto; }
+
+  #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; text-shadow: 0 1px 4px #000c; font-variant-numeric: tabular-nums;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  #score { text-align: center; font-weight: 800; font-size: 26px; line-height: 1; }
+  #score small, #info { color: #fff; font-size: 13px; font-weight: 600; margin-top: 5px; }
+  #info { text-align: center; }
+  #hp, #ammo { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); }
+  #hp { left: max(16px, env(safe-area-inset-left)); width: 130px; }
+  #hp b, #ammo b { font-size: 34px; line-height: 1; }
+  #hp .bar { margin-top: 6px; background: #000a; } #hp .bar i { background: var(--me); }
+  #ammo { right: max(16px, env(safe-area-inset-right)); text-align: right; }
+  #ammo button { pointer-events: auto; display: block; margin: 8px 0 0 auto; min-height: 48px; padding: 0 16px; font: inherit; font-weight: 700; font-size: 15px; color: #fff; background: #000a; border: 1px solid #fff6; border-radius: 12px; }
+  #exit { pointer-events: auto; position: absolute; right: max(16px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); width: 44px; height: 44px; font-size: 20px; color: #fff; background: #000a; border: 1px solid #fff6; border-radius: 12px; }
+  #big { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font-weight: 800; font-size: 34px; line-height: 1.1; }
+  #big small { color: #fff; font-size: 16px; margin-top: 6px; }
+  #hurt { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0; box-shadow: inset 0 0 110px 40px var(--bad); }
+  #hurt.dead { opacity: 1; background: #50000d99; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="view"></canvas>
+<div id="hurt"></div>
+
+<div id="hud" hidden>
+  <div id="score"></div>
+  <div id="info"></div>
+  <div id="big" aria-live="polite"></div>
+  <button id="exit" aria-label="Выйти">✕</button>
+  <div id="hp"><b></b><div class="bar"><i></i></div></div>
+  <div id="ammo"><b></b><button id="reload">Перезарядить</button></div>
+</div>
+
+<section class="panel" id="start"><div class="box">
+  <h1>Лазертаг</h1>
+  <p id="lead">Наведи камеру на друга и стреляй. Нужны два телефона.</p>
+  <div class="err" id="err" role="alert" hidden></div>
+  <label>Твой ник <input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Например, Snayper"></label>
+  <div>
+    <b>Что на тебе надето</b>
+    <small>Если рядом чужие люди, наденьте яркое: тогда прохожие не считаются целью.</small>
+    <div class="bands" id="bands" style="margin-top:8px"></div>
+  </div>
+  <label class="check"><input type="checkbox" id="gps"> Показывать расстояние до друга (GPS, ± несколько метров)</label>
+  <button class="main" id="go">Дуэль с другом</button>
+  <button class="alt" id="quest">Квест по Леверкузену</button>
+  <button class="alt" id="solo">Тренировка с ботами</button>
+  <small>Видео с камеры никуда не отправляется: телефоны обмениваются только попаданиями, никами и, если включишь, координатами. Играйте во дворе или в парке, пистолет сделайте ярким, чтобы его не приняли за настоящий.</small>
+</div></section>
+
+<section class="panel" id="map" hidden><div class="box">
+  <h2 id="mapStage">Квест</h2>
+  <p id="mapBrief"></p>
+  <canvas id="radar" width="320" height="320" style="width:min(300px,78vw);height:auto;justify-self:center;background:#0f1726;border-radius:20px;border:1px solid var(--line)"></canvas>
+  <div id="mapDist" style="text-align:center;font-weight:800;font-size:30px"></div>
+  <small id="mapHint" style="text-align:center"></small>
+  <button class="alt" id="mapQuit">Выйти из квеста</button>
+</div></section>
+
+<div id="crack" class="panel" hidden style="background:#070a10e6"><div class="box">
+  <h2>Взлом тайника</h2>
+  <p>Жми по шкале, когда бегунок в зелёной зоне. Нужно три попадания подряд по цели.</p>
+  <canvas id="crackBar" width="600" height="120" style="width:100%;height:auto;background:#0f1726;border-radius:16px;border:1px solid var(--line);touch-action:none"></canvas>
+  <div id="crackState" style="text-align:center;font-weight:700;font-size:20px"></div>
+</div></div>
+
+<section class="panel" id="loading" hidden><div class="box">
+  <h2 id="loadText">Загружаю распознавание людей</h2>
+  <div class="bar"><i id="loadBar"></i></div>
+  <p>Около 18 МБ, обычно только в первый раз.</p>
+</div></section>
+
+<section class="panel" id="wait" hidden><div class="box">
+  <h2 id="waitText"></h2>
+  <div id="qr" hidden></div>
+  <p id="waitHint"></p>
+  <button class="main" id="share" hidden>Отправить ссылку</button>
+  <button class="alt" id="cancel">Отмена</button>
+</div></section>
+
+<section class="panel" id="over" hidden style="background:#0a0d14d9"><div class="box">
+  <h1 id="overText"></h1>
+  <p id="overScore"></p>
+  <button class="main" id="again">Ещё раз</button>
+  <button class="alt" id="leave">Выйти</button>
+</div></section>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
