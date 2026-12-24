@@ -1,7 +1,7 @@
 // Пистолет от первого лица: готовые кадры из gun/ плюс отдача, вспышка, гильзы и дым.
 const FIRE = [["f1", 45], ["f2", 40], ["f3", 45], ["f4", 60]], RELOAD_N = 18;
-const RATIO = 0.86;                          // высота кадра к ширине
-const SIGHT_Y = 0.143, MUZZLE_Y = 0.19, PORT = [0.52, 0.2];   // мушка, дуло и окно гильзы в долях ширины кадра
+const RATIO = 0.92;                          // высота кадра к ширине
+const SIGHT_Y = 0.193, MUZZLE_Y = 0.24, PORT = [0.51, 0.26];   // мушка, дуло и окно гильзы в долях ширины кадра
 
 export class Gun {
   constructor() { this.img = {}; this.shotAt = -1e9; this.reloadAt = -1e9; this.reloadMs = 1; this.raise = 0; this.up = false; this.empty = false; this.kick = 0; this.lean = 0; this.bits = []; this.last = 0; }
@@ -17,8 +17,9 @@ export class Gun {
 
   // Прицел в середине экрана, мушка чуть ниже него.
   place(W, H) {
-    const w = Math.min(W * 1.12, H * 1.28);
-    return { w, x: W / 2 - w / 2, y: H / 2 + Math.max(16, H * 0.045) - SIGHT_Y * w };
+    const w = Math.min(W * 1.2, H * 1.1);
+    // На высоком экране кадра может не хватить донизу, тогда опускаем пистолет: рукава не должны висеть в воздухе.
+    return { w, x: W / 2 - w / 2, y: Math.max(H / 2 + Math.max(8, H * 0.02) - SIGHT_Y * w, H + 8 - RATIO * w) };
   }
 
   fire(now, W, H) {

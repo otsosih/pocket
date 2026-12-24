@@ -1,6 +1,6 @@
 // Дуэль через камеру: два телефона, распознавание человека в кадре и пистолет от первого лица.
 // Правила: rules.js (покрыты тестами), пистолет: gun.js, звук: sound.js.
-import { Fighter, HP, WIN, CLIP, RELOAD_MS, FIRE_MS, SHIELD_MS, zoneAt, coverMap, BANDS, BAND_MIN, bandShare, metres } from "./rules.js";
+import { Fighter, HP, WIN, CLIP, RELOAD_MS, FIRE_MS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, BANDS, BAND_MIN, bandShare, metres } from "./rules.js";
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
 
@@ -81,24 +81,32 @@ function isFoe(b) {                            // на человеке та о�
   sctx.drawImage(cam, x, y, w, h, 0, 0, 20, 20);
   return bandShare(sctx.getImageData(0, 0, 20, 20).data, band) >= BAND_MIN;
 }
-function detect(now) {                         // 20 раз в секунду хватает, телефон меньше греется
-  if (cam.readyState < 2 || now - G.detectAt < 50) return;
-  G.detectAt = now; let found;
-  try { found = G.detector.detectForVideo(cam, now).detections; } catch { return; }
+const look = document.createElement("canvas"); look.width = look.height = 320;
+const lctx = look.getContext("2d"); let step = 0, every = 50;
+function detect(now) {                         // до 20 раз в секунду, на медленном телефоне реже
+  const W = cam.videoWidth, H = cam.videoHeight;
+  if (cam.readyState < 2 || !W || now - G.detectAt < every) return;
+  G.detectAt = now; const v = lookAt(W, H, step++), t0 = performance.now(); let found;
+  try { lctx.drawImage(cam, v.x, v.y, v.w, v.h, 0, 0, 320, 320); found = G.detector.detectForVideo(look, now).detections; } catch { return; }
+  every = Math.min(140, Math.max(50, (performance.now() - t0) * 2));
+  const kx = v.w / 320, ky = v.h / 320;
   for (const { boundingBox: q } of found) {
-    const b = { x: q.originX, y: q.originY, w: q.width, h: q.height };
+    const b = { x: v.x + q.originX * kx, y: v.y + q.originY * ky, w: q.width * kx, h: q.height * ky };
+    if (isCut(b, v, W, H)) continue;
     // Та же фигура, что и в прошлый раз? Тогда рамка едет плавно, а не прыгает.
     const old = G.tracks.find(t => t.at !== now && Math.hypot(t.x + t.w / 2 - b.x - b.w / 2, t.y + t.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(t.w, b.w));
     const t = old || { ...b, seenFoe: -1e9 };
     if (old) for (const k of ["x", "y", "w", "h"]) t[k] += (b[k] - t[k]) * 0.6; else G.tracks.push(t);
-    t.at = now; if (isFoe(b)) t.seenFoe = now;
+    t.at = now; t.miss = 0; if (isFoe(b)) t.seenFoe = now;
   }
-  G.tracks = G.tracks.filter(t => now - t.at < 280);
+  // Был целиком в этой области и достаточно крупный, но не нашёлся: два таких промаха, и рамку убираем.
+  for (const t of G.tracks) if (t.at !== now && !isCut(t, v, W, H) && t.h > v.h * 0.15) t.miss++;
+  G.tracks = G.tracks.filter(t => t.miss < 2 && now - t.at < 600);
 }
-// Рамки соперника на экране. Одежда может на миг выпасть из кадра, поэтому помним её 0,4 с.
+// Рамки соперника на экране. Одежда может на миг выпасть из кадра, поэтому помним её 0,6 с.
 function targets(now) {
   const map = coverMap(cam.videoWidth || innerWidth, cam.videoHeight || innerHeight, innerWidth, innerHeight);
-  const list = G.tracks.filter(t => now - t.seenFoe < 400).map(map);
+  const list = G.tracks.filter(t => now - t.seenFoe < 600).map(map);
   if (G.foe.band !== "none" || list.length < 2) return list;
   // Без яркой одежды соперника не отличить, поэтому целью считаем того, кто ближе к прицелу.
   const far = b => Math.hypot(b.x + b.w / 2 - innerWidth / 2, (b.y + b.h / 2 - innerHeight / 2) / 2);

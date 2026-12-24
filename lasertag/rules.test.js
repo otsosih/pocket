@@ -51,3 +51,20 @@ test("цвет повязки отличается от кожи, травы и 
 test("расстояние по GPS", () => {
   assert.ok(Math.abs(R.metres({ lat: 51, lon: 7 }, { lat: 51.001, lon: 7 }) - 111.2) < 0.5);
 });
+
+test("нейросеть осматривает весь кадр и чаще всего прицел", () => {
+  for (const [W, H, n] of [[1280, 720, 6], [720, 1280, 4]]) {
+    const v = Array.from({ length: n }, (_, i) => R.lookAt(W, H, i));
+    for (const a of v) assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= W && a.y + a.h <= H);
+    assert.equal(Math.min(...v.map(a => a.x)), 0); assert.equal(Math.max(...v.map(a => a.x + a.w)), W);
+    assert.ok(v.filter(a => a.w === 360).length >= n / 3);
+    assert.deepEqual(R.lookAt(W, H, n), v[0]);
+  }
+});
+
+test("обрезанный краем области человек не считается", () => {
+  const z = R.lookAt(1280, 720, 1);                                          // 460..820 × 180..540
+  assert.ok(R.isCut({ x: 560, y: 181, w: 150, h: 358 }, z, 1280, 720));
+  assert.ok(!R.isCut({ x: 600, y: 260, w: 60, h: 180 }, z, 1280, 720));
+  assert.ok(!R.isCut({ x: 400, y: 0, w: 250, h: 720 }, R.lookAt(1280, 720, 0), 1280, 720));   // край самого кадра
+});
