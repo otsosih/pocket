@@ -1,7 +1,7 @@
 name: signals
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "3 * * * 0-5"
   workflow_dispatch:
 jobs:
   run:
@@ -14,3 +14,5 @@ jobs:
           EVENT: ${{ github.event_name }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
+          BALANCE_EUR: "500"
+          RISK_PCT: "1"
