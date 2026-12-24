@@ -2,7 +2,7 @@
 // Котировки: Yahoo (GitHub Actions) или MetaTrader 5 (mt5_bot.py передаёт их через --stdin).
 // DRY=1 — печатать сообщения вместо отправки.
 const F = require("./forex.js");
-const RULE = F.RULES.breakout, HOUR = 3600;
+const RULE = F.RULES.trend24, HOUR = 3600;
 const manual = process.env.EVENT === "workflow_dispatch";
 const RISK = +(process.env.RISK_PCT || 1);
 

@@ -18,13 +18,20 @@ const RULES = {
     const t = Math.sign(I.e50[i] - I.e200[i]);
     return t && (I.cl[i] - I.e200[i]) * t > 0 && (I.cl[i - 1] - I.e21[i - 1]) * t <= 0 && (I.cl[i] - I.e21[i]) * t > 0 ? t : 0;
   },
-  // Пробой максимума или минимума последних 48 часов
-  breakout: (c, I, i) => {
-    let h = -Infinity, l = Infinity;
-    for (let j = i - 48; j < i; j++) { h = Math.max(h, c[j].high); l = Math.min(l, c[j].low); }
-    return I.cl[i] > h ? 1 : I.cl[i] < l ? -1 : 0;
+  breakout48: (c, I, i) => breakout(c, I, i, 48),
+  // Рабочее правило бота: пробой 24 часов, только по тренду EMA 50/200 и только 06:00–16:00 UTC (Европа и начало США).
+  // Выбрано из 81 комбинации по первым 60% истории 2017–2018. Перевес статистически не доказан.
+  trend24: (c, I, i) => {
+    const d = breakout(c, I, i, 24), h = new Date(c[i].time * 1000).getUTCHours();
+    return d && h >= 6 && h < 16 && (I.e50[i] - I.e200[i]) * d > 0 && (I.cl[i] - I.e200[i]) * d > 0 ? d : 0;
   }
 };
+// Свеча закрылась выше максимума или ниже минимума предыдущих p часов
+function breakout(c, I, i, p) {
+  let h = -Infinity, l = Infinity;
+  for (let j = i - p; j < i; j++) { h = Math.max(h, c[j].high); l = Math.min(l, c[j].low); }
+  return I.cl[i] > h ? 1 : I.cl[i] < l ? -1 : 0;
+}
 function reversal(c, I, i, n) { const s = Strategy.decide(c, I, i).score; return Math.abs(s) >= n ? Math.sign(s) : 0; }
 
 // bid — цена, по которой входим. Покупка идёт по ask, продажа по bid.

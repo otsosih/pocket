@@ -1,4 +1,4 @@
-// Проверка правил на истории: node backtest.js файл.csv   (колонки: время, open, high, low, close)
+// Проверка правил на истории: node backtest.js файл.csv   (колонки: время, open, high, low, close; время в UTC)
 const fs = require("fs"), F = require("./forex.js");
 const file = process.argv[2]; if (!file) { console.log("Укажите CSV: node backtest.js EURUSD_H1.csv"); process.exit(1); }
 const c = fs.readFileSync(file, "utf8").trim().split(/\r?\n/).slice(1).map(s => {
