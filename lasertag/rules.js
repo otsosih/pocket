@@ -1,5 +1,5 @@
 // Правила и геометрия без экрана и сети: их проверяет rules.test.js.
-export const HP = 100, CLIP = 12, RELOAD_MS = 1500, FIRE_MS = 220;
+export const HP = 100, CLIP = 12, RELOAD_MS = 1500, FIRE_MS = 230;
 export const RESPAWN_MS = 5000, SHIELD_MS = 2000, WIN = 10;
 export const DAMAGE = { body: 25, head: 50 };
 
@@ -75,4 +75,19 @@ export function metres(a, b) { // расстояние между точками
   const p = (b.lat - a.lat) * rad, q = (b.lon - a.lon) * rad;
   const k = Math.sin(p / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(q / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(k));
+}
+
+// Куда смотрит нейросеть. Она сжимает картинку в квадрат 320×320, поэтому широкий кадр целиком искажает людей,
+// а дальних теряет. Смотрим по очереди квадратами: середина, края и увеличенная область у прицела.
+export function lookAt(vw, vh, step) {
+  const s = Math.min(vw, vh), z = s / 2, mid = { x: (vw - s) / 2, y: (vh - s) / 2, w: s, h: s };
+  const zoom = { x: (vw - z) / 2, y: (vh - z) / 2, w: z, h: z };
+  if (vh >= vw) return [{ x: 0, y: 0, w: vw, h: vh }, zoom, mid, zoom][step % 4];
+  return [mid, zoom, { x: 0, y: 0, w: s, h: s }, mid, zoom, { x: vw - s, y: 0, w: s, h: s }][step % 6];
+}
+// Рамка упёрлась в край области, за которым кадр продолжается: это кусок человека, а не весь.
+export function isCut(b, v, vw, vh) {
+  const e = v.w * 0.015;
+  return (v.x > 0 && b.x < v.x + e) || (v.y > 0 && b.y < v.y + e)
+    || (v.x + v.w < vw && b.x + b.w > v.x + v.w - e) || (v.y + v.h < vh && b.y + b.h > v.y + v.h - e);
 }
