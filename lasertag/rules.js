@@ -1,5 +1,5 @@
 // Правила и геометрия без экрана и сети: их проверяет rules.test.js.
-export const HP = 100, CLIP = 12, RELOAD_MS = 1500, FIRE_MS = 220;
+export const HP = 100, CLIP = 12, RELOAD_MS = 1500, FIRE_MS = 230;
 export const RESPAWN_MS = 5000, SHIELD_MS = 2000, WIN = 10;
 export const DAMAGE = { body: 25, head: 50 };
 
