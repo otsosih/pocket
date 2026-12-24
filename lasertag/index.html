@@ -36,6 +36,12 @@
   .alt { color: #fff; background: #222b3d; }
   button:disabled { opacity: .5; }
   button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  a { color: inherit; } a.main { color: #160800; text-align: center; text-decoration: none; }
+  #parkList { display: grid; gap: 8px; }
+  #parkList button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font: inherit; color: #fff; text-align: left; background: #151b28; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 60px; }
+  #parkList small { grid-column: 1 / -1; }
+  #radar { width: min(100%, 46vh); height: auto; justify-self: center; border-radius: 50%; border: 1px solid var(--line); }
+  #mapDist { text-align: center; font-weight: 800; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
   .err { color: #ffb3bb; background: #3a1119; border-radius: 12px; padding: 12px 14px; }
   .bar { height: 10px; border-radius: 9px; background: #222b3d; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--hot); }
@@ -76,7 +82,7 @@
 
 <section class="panel" id="start"><div class="box">
   <h1>Лазертаг</h1>
-  <p id="lead">Наведи камеру на друга и стреляй. Нужны два телефона.</p>
+  <p id="lead">Дуэль через камеру на двух телефонах, квест по паркам Леверкузена и бой с дронами.</p>
   <div class="err" id="err" role="alert" hidden></div>
   <label>Твой ник <input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Например, Snayper"></label>
   <div>
@@ -84,25 +90,35 @@
     <small>Если рядом чужие люди, наденьте яркое: тогда прохожие не считаются целью.</small>
     <div class="bands" id="bands" style="margin-top:8px"></div>
   </div>
-  <label class="check"><input type="checkbox" id="gps"> Показывать расстояние до друга (GPS, ± несколько метров)</label>
+  <label class="check"><input type="checkbox" id="gps"> В дуэли показывать расстояние до друга (GPS, нужно включить у обоих)</label>
   <button class="main" id="go">Дуэль с другом</button>
   <button class="alt" id="quest">Квест по Леверкузену</button>
   <button class="alt" id="solo">Тренировка с ботами</button>
   <small>Видео с камеры никуда не отправляется: телефоны обмениваются только попаданиями, никами и, если включишь, координатами. Играйте во дворе или в парке, пистолет сделайте ярким, чтобы его не приняли за настоящий.</small>
 </div></section>
 
+<section class="panel" id="parks" hidden><div class="box">
+  <h2>Выбери парк</h2>
+  <p>В парке нужно найти метку, отбить тайник у дронов и унести добычу. Пешком около 500 метров. Иди днём и смотри по сторонам, а не только в экран.</p>
+  <small id="parksHint"></small>
+  <div id="parkList"></div>
+  <button class="alt" id="parksBack">Назад</button>
+</div></section>
+
 <section class="panel" id="map" hidden><div class="box">
-  <h2 id="mapStage">Квест</h2>
-  <p id="mapBrief"></p>
-  <canvas id="radar" width="320" height="320" style="width:min(300px,78vw);height:auto;justify-self:center;background:#0f1726;border-radius:20px;border:1px solid var(--line)"></canvas>
-  <div id="mapDist" style="text-align:center;font-weight:800;font-size:30px"></div>
+  <div><small id="mapPark"></small><h2 id="mapStage"></h2></div>
+  <p id="mapBrief" aria-live="polite"></p>
+  <canvas id="radar" width="640" height="640"></canvas>
+  <div id="mapDist"></div>
   <small id="mapHint" style="text-align:center"></small>
+  <a class="main" id="route" target="_blank" rel="noopener">Как дойти: открыть в Картах</a>
   <button class="alt" id="mapQuit">Выйти из квеста</button>
+  <small>Карта: © участники <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, Overture Maps</small>
 </div></section>
 
 <div id="crack" class="panel" hidden style="background:#070a10e6"><div class="box">
   <h2>Взлом тайника</h2>
-  <p>Жми по шкале, когда бегунок в зелёной зоне. Нужно три попадания подряд по цели.</p>
+  <p>Жми по шкале, когда бегунок в зелёной зоне. Нужно попасть три раза, зона каждый раз сужается.</p>
   <canvas id="crackBar" width="600" height="120" style="width:100%;height:auto;background:#0f1726;border-radius:16px;border:1px solid var(--line);touch-action:none"></canvas>
   <div id="crackState" style="text-align:center;font-weight:700;font-size:20px"></div>
 </div></div>

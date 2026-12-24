@@ -1,40 +1,60 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as Q from "./quest.js";
+import { PARKS } from "./parks.js";
 
-const LEV = { lat: 51.03, lon: 6.98 };
+const xy = ([lat, lon]) => ({ lat, lon });
 
-test("project и bearing согласованы", () => {
-  const p = Q.project(LEV, 90, 150);              // 150 м на восток
-  assert.ok(Math.abs(Q.metres(LEV, p) - 150) < 0.5);
-  assert.ok(Math.abs(Q.bearing(LEV, p) - 90) < 0.5);
-  const n = Q.project(LEV, 0, 100);
-  assert.ok(Math.abs(Q.bearing(LEV, n) - 0) < 0.5 || Math.abs(Q.bearing(LEV, n) - 360) < 0.5);
-  assert.ok(n.lat > LEV.lat);
+test("bearing: стороны света", () => {
+  const o = { lat: 51.03, lon: 6.98 };
+  for (const [dlat, dlon, b] of [[0.001, 0, 0], [0, 0.001, 90], [-0.001, 0, 180], [0, -0.001, 270]])
+    assert.ok(Math.abs(Q.bearing(o, { lat: o.lat + dlat, lon: o.lon + dlon }) - b) < 0.1);
 });
 
-test("маршрут: три точки, в парке событие defend, затем победа", () => {
-  const q = new Q.Quest(LEV);
-  assert.equal(Q.LEGS.length, 3);
-  assert.equal(q.arrived(LEV), false);        // не на точке
-  assert.ok(q.arrived(q.point));              // встали на точку сбора
-  assert.equal(q.advance(), "go");            // → парк
-  assert.equal(q.leg.event, "defend");        // в парке бой + взлом
-  assert.ok(q.arrived(q.point));
-  assert.equal(q.advance(), "go");            // → база
-  assert.ok(q.arrived(q.point));
-  assert.equal(q.advance(), "win");
-  assert.ok(q.done);
-  assert.equal(q.distance(LEV), 0);
+test("маршрут: вход, тайник с боем, база, победа", () => {
+  const q = new Q.Quest(PARKS[0]);
+  assert.equal(q.arrived({ lat: 51.2, lon: 6.98, acc: 5 }), false);
+  assert.ok(q.arrived({ ...q.point, acc: 5 }));
+  assert.equal(q.advance(), "go"); assert.equal(q.leg.event, "defend");
+  assert.equal(q.advance(), "go"); assert.equal(q.leg.event, undefined);
+  assert.equal(q.advance(), "win"); assert.ok(q.done);
 });
 
-test("точки фиксированы от старта, а не плывут за игроком", () => {
-  const q = new Q.Quest(LEV);
-  const p0 = q.point;
-  // Игрок подвинулся, но цель та же.
-  const far = Q.project(LEV, 200, 50);
-  assert.equal(q.point.lat, p0.lat);
-  assert.ok(q.distance(far) !== q.distance(LEV));
+test("грубый GPS не засчитывает приход", () => {
+  const q = new Q.Quest(PARKS[0]);
+  assert.equal(q.arrived({ ...q.point, acc: 1500 }), false);
+});
+
+test("парки идут от ближнего к дальнему", () => {
+  for (const p of PARKS) assert.equal(Q.nearest(PARKS, xy(p.points[1]))[0].park, p);
+  assert.equal(Q.nearest(PARKS, null).length, PARKS.length);
+});
+
+test("все точки лежат на дорожках внутри парка, этапы 90–300 м по прямой", () => {
+  const ky = 111320, kx = ky * Math.cos(51.03 * Math.PI / 180);
+  const inside = (lat, lon, ring) => {
+    let c = false;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2)
+      if (ring[i] > lat !== ring[j] > lat && lon < (ring[j + 1] - ring[i + 1]) * (lat - ring[i]) / (ring[j] - ring[i]) + ring[i + 1]) c = !c;
+    return c;
+  };
+  const toLine = (lat, lon, l) => {
+    let best = Infinity;
+    for (let i = 0; i + 3 < l.length; i += 2) {
+      const ax = (l[i + 1] - lon) * kx, ay = (l[i] - lat) * ky, dx = (l[i + 3] - l[i + 1]) * kx, dy = (l[i + 2] - l[i]) * ky;
+      const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    }
+    return best;
+  };
+  for (const p of PARKS) {
+    assert.equal(p.points.length, Q.LEGS.length);
+    for (const [lat, lon] of p.points) {
+      assert.ok(p.outline.some(r => inside(lat, lon, r)), `${p.de}: точка вне парка`);
+      assert.ok(Math.min(...p.paths.map(l => toLine(lat, lon, l))) < 4, `${p.de}: точка не на дорожке`);
+    }
+    for (let i = 1; i < 3; i++) { const m = Q.metres(xy(p.points[i - 1]), xy(p.points[i])); assert.ok(m > 90 && m < 300, `${p.de}: ${m} м`); }
+  }
 });
 
 test("взлом: три точных тапа открывают, зона сужается", () => {
@@ -56,9 +76,4 @@ test("взлом: промах не засчитывается", () => {
   assert.equal(c.tap(edge()), "miss");
   assert.equal(c.hits, 0);
   assert.equal(c.misses, 1);
-});
-
-test("в Леверкузене есть реальные парки с координатами", () => {
-  assert.ok(Q.PARKS.length >= 3);
-  for (const p of Q.PARKS) { assert.ok(p.lat > 50.9 && p.lat < 51.1); assert.ok(p.name); }
 });

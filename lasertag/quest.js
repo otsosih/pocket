@@ -3,17 +3,8 @@
 import { metres } from "./rules.js";
 export { metres };
 
-export const ARRIVE_R = 18;        // метров: ближе этого точка считается достигнутой
-export const EARTH = 6371000;
+export const ARRIVE_R = 25;        // метров: ближе этого точка считается достигнутой
 const rad = Math.PI / 180, deg = 180 / Math.PI;
-
-// Точка на расстоянии metres по азимуту bearingDeg (0 = север, 90 = восток).
-export function project(p, bearingDeg, m) {
-  const d = m / EARTH, b = bearingDeg * rad, lat = p.lat * rad, lon = p.lon * rad;
-  const lat2 = Math.asin(Math.sin(lat) * Math.cos(d) + Math.cos(lat) * Math.sin(d) * Math.cos(b));
-  const lon2 = lon + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat), Math.cos(d) - Math.sin(lat) * Math.sin(lat2));
-  return { lat: lat2 * deg, lon: ((lon2 * deg + 540) % 360) - 180 };
-}
 
 // Азимут из a в b, 0..360.
 export function bearing(a, b) {
@@ -23,40 +14,32 @@ export function bearing(a, b) {
   return (Math.atan2(y, x) * deg + 360) % 360;
 }
 
-// Реальные парки Леверкузена — для колорита и как «настоящая» цель, если игрок рядом.
-export const PARKS = [
-  { name: "Нойландпарк", lat: 51.0324, lon: 6.9870 },
-  { name: "Японский сад", lat: 51.0247, lon: 6.9838 },
-  { name: "Карл-Дуйсберг-Парк", lat: 51.0255, lon: 6.9860 },
-  { name: "Парк на Рейне", lat: 51.0430, lon: 6.9540 },
-];
-
-// Этапы истории — три точки, короткая петля рядом со стартом, чтобы играть
-// можно было где угодно в городе. В парке срабатывает событие "defend":
-// сначала бой с дронами, затем взлом тайника.
+// Этапы: вход в парк → тайник (бой с дронами и взлом) → база.
 export const LEGS = [
-  { name: "Точка сбора", bearingDeg: 20, m: 110,
-    brief: "Связной ждёт у точки сбора. Дойди до метки на карте." },
-  { name: "Парк — тайник", bearingDeg: 115, m: 150, event: "defend",
-    brief: "В парке спрятан тайник под охраной дронов. Дойди туда, сбей их и вскрой замок." },
-  { name: "База", bearingDeg: 250, m: 120,
-    brief: "Уходи с добычей на базу, пока не подняли тревогу." },
+  { name: "Вход в парк", brief: "Связной оставил метку у входа. Дойди до неё." },
+  { name: "Тайник", event: "defend", brief: "Тайник под охраной дронов. Дойди, сбей их и вскрой замок." },
+  { name: "База", brief: "Добыча у тебя. Уходи на базу, пока не подняли тревогу." },
 ];
+export const MAX_ACC = 60;         // при худшей точности GPS приход на точку не засчитываем
 
 export class Quest {
-  constructor(start) {
-    this.start = start;
-    this.stage = 0;
-    // Точки фиксируем один раз от старта, иначе цель «убегала» бы вместе с игроком.
-    this.points = LEGS.map(l => project(start, l.bearingDeg, l.m));
+  constructor(park) {
+    this.park = park; this.stage = 0;
+    this.points = park.points.map(([lat, lon]) => ({ lat, lon }));
   }
   get leg() { return LEGS[this.stage]; }
   get point() { return this.points[this.stage]; }
   get done() { return this.stage >= LEGS.length; }
   distance(pos) { return this.done ? 0 : metres(pos, this.point); }
   bearingFrom(pos) { return this.done ? 0 : bearing(pos, this.point); }
-  arrived(pos) { return !this.done && this.distance(pos) <= ARRIVE_R; }
+  arrived(pos) { return !this.done && !(pos.acc > MAX_ACC) && this.distance(pos) <= ARRIVE_R; }
   advance() { if (!this.done) this.stage++; return this.done ? "win" : "go"; }
+}
+
+// Парки от ближнего к дальнему.
+export function nearest(parks, pos) {
+  return parks.map(park => ({ park, m: pos ? metres(pos, { lat: park.points[0][0], lon: park.points[0][1] }) : null }))
+    .sort((a, b) => a.m - b.m);
 }
 
 // Мини-игра «взлом тайника»: бегунок ходит по шкале, нужно тапнуть в зелёной зоне.
