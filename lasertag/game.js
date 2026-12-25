@@ -134,12 +134,14 @@ function isFoe(b) {                            // на человеке та о�
   return bandShare(sctx.getImageData(0, 0, 20, 20).data, band) >= BAND_MIN;
 }
 const look = document.createElement("canvas"); look.width = look.height = 320;
-const lctx = look.getContext("2d"); let step = 0, every = 50;
+const lctx = look.getContext("2d"); let step = 0, every = 50, gap = 50;
+// Целиком соперник виден не в каждой области, а раз в 4–6 шагов. На медленном или горячем телефоне шаги реже, и помним дольше.
+const keepFor = () => Math.max(600, Math.min(1500, gap * 7));
 function detect(now) {                         // до 20 раз в секунду, на медленном телефоне реже
   // В прицеле видно только середину кадра: её и считаем всем кадром, края не ищем.
   const vw = cam.videoWidth, vh = cam.videoHeight, W = vw / scope.css, H = vh / scope.css, ox = (vw - W) / 2, oy = (vh - H) / 2;
   if (cam.readyState < 2 || !vw || now - G.detectAt < every || scope.dark(now) > 0.5) return;
-  G.detectAt = now; const v = lookAt(W, H, step++), t0 = performance.now(); let found;
+  gap += (Math.min(400, now - G.detectAt) - gap) * 0.2; G.detectAt = now; const v = lookAt(W, H, step++), t0 = performance.now(); let found;
   try { lctx.drawImage(cam, ox + v.x, oy + v.y, v.w, v.h, 0, 0, 320, 320); found = G.detector.detectForVideo(look, now).detections; } catch { return; }
   every = Math.min(140, Math.max(50, (performance.now() - t0) * 2));
   const kx = v.w / 320, ky = v.h / 320, inner = b => ({ x: b.x - ox, y: b.y - oy, w: b.w, h: b.h });
@@ -154,13 +156,13 @@ function detect(now) {                         // до 20 раз в секунд
   }
   // Был целиком в этой области и достаточно крупный, но не нашёлся: два таких промаха, и рамку убираем.
   for (const t of G.tracks) if (t.at !== now && !isCut(inner(t), v, W, H) && t.h > v.h * 0.15) t.miss++;
-  G.tracks = G.tracks.filter(t => t.miss < 2 && now - t.at < 600);
+  G.tracks = G.tracks.filter(t => t.miss < 2 && now - t.at < keepFor());
 }
-// Соперник в кадре. Одежда может на миг выпасть из кадра, поэтому помним её 0,6 с.
+// Соперник в кадре. Одежда может на миг выпасть из кадра, поэтому помним её недолго (keepFor).
 // Подходящих несколько (без яркой одежды это и прохожие)? Берём того, кто ближе к прицелу.
 function foe(now) {
   const far = t => Math.hypot(t.x + t.w / 2 - cam.videoWidth / 2, (t.y + t.h / 2 - cam.videoHeight / 2) / 2);
-  return G.tracks.filter(t => now - t.seenFoe < 600).reduce((a, b) => a && far(a) <= far(b) ? a : b, null);
+  return G.tracks.filter(t => now - t.seenFoe < keepFor()).reduce((a, b) => a && far(a) <= far(b) ? a : b, null);
 }
 const toScreen = () => coverMap(cam.videoWidth || innerWidth, cam.videoHeight || innerHeight, innerWidth, innerHeight, scope.css);
 // Куда попадёт выстрел со сдвигом dx, dy от прицела (пиксели экрана). Сначала спрашиваем силуэт, без него рамку.
