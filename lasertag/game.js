@@ -510,7 +510,7 @@ for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.prev
 
 if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, scope, map, foe, zone, net };   // только для проверок
 let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); const b = localStorage.getItem("band"); if (Object.hasOwn(BANDS, b ?? "")) G.band = b; } catch {}
-fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "pubg");
+fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "off");
 function readRoom() {                          // ссылку могли открыть и в уже открытой вкладке
   const raw = new URLSearchParams(location.hash.slice(1)).get("j"), code = readCode(raw);
   room = code && code !== net.code ? code : null; if (raw && !code) note("Ссылка старая. Попроси новую или введи код друга.");
