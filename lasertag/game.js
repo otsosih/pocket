@@ -1,22 +1,20 @@
 // Дуэль через камеру: два телефона, распознавание человека в кадре и оружие от первого лица.
-// Правила: rules.js (покрыты тестами), оружие: gun.js, оптика: scope.js, карта: map.js, звук: sound.js.
-import { Fighter, HP, WIN, WEAPONS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, sight, BANDS, BAND_MIN, bandShare } from "./rules.js";
+// Правила: rules.js (покрыты тестами), оружие: gun.js, оптика: scope.js, распознавание: eye.js, звук: sound.js.
+import { Fighter, HP, WIN, WEAPONS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, BANDS, BAND_MIN, bandShare } from "./rules.js";
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
-import { Fx, FILTERS } from "./fx.js";
 import { Scope } from "./scope.js";
-import { MiniMap } from "./map.js";
+import { Eye } from "./eye.js";
 import { Net, readCode, codeOf, cleanNick, tell, refuse } from "./net.js";
 
-const VISION = "./vendor/tasks-vision/", MODEL = "./vendor/efficientdet_lite0.tflite";
 const $ = id => document.getElementById(id);
 const panels = ["start", "loading", "wait", "over"];
 const show = name => { for (const p of panels) $(p).hidden = p !== name; };
-const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam), map = new MiniMap($("map"));
+const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), eye = new Eye();
 const RED = "#ff4b3e", GREEN = "#7dff9b", CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 } };
 // Кратность сменилась: старые рамки уже не на своих местах, начинаем искать заново.
 const scope = new Scope(cam, CAMERA, () => {
-  G.tracks = []; gun.scoped = scope.on; cam.style.transform = scope.css > 1.001 ? `scale(${scope.css})` : ""; hud();
+  G.tracks = []; G.view++; gun.scoped = scope.on; cam.style.transform = scope.css > 1.001 ? `scale(${scope.css})` : ""; hud();
 });
 const weapon = () => WEAPONS[G.gun], freshClips = () => Object.fromEntries(Object.entries(WEAPONS).map(([k, w]) => [k, w.clip]));
 
@@ -25,7 +23,7 @@ const G = {
   nick: "", band: "none", foe: { nick: "Соперник", band: "none", hp: HP, shieldUntil: 0 },
   me: new Fighter(), kills: 0, streak: 0, gun: "pistol", clips: {}, zone: "", reloadUntil: 0, nextShot: 0, trigger: false,
   conn: null, get peer() { return net.peer; }, ready: false, foeReady: false,
-  detector: null, detectAt: 0, tracks: [],
+  detectAt: 0, tracks: [], view: 0,
   marks: [], hitAt: -1e9, hitKind: "", spread: 0, foeShotAt: -1e9,
 };
 
@@ -45,7 +43,7 @@ function note(msg) { $("err").hidden = !msg; $("err").textContent = msg || ""; }
 function home(msg) {
   op++; want = held = null; net.hang(); dropGuest("no");
   const c = G.conn; G.conn = null; c?.close(); net.rest(false);
-  G.phase = "menu"; G.ready = G.foeReady = G.trigger = false; gun.up = false; scope.off(performance.now()); map.stop(); stopCamera();
+  G.phase = "menu"; G.ready = G.foeReady = G.trigger = false; gun.up = false; scope.off(performance.now()); stopCamera();
   awake?.release?.().catch(() => {}); awake = null;
   $("hud").hidden = true; document.body.classList.remove("dead", "low"); show("start"); note(msg); paintMenu();
 }
@@ -99,19 +97,9 @@ function stopCamera() { cam.srcObject?.getTracks().forEach(t => t.stop()); cam.s
 
 // Грузим один раз и заранее, пока друг сканирует код.
 let assets;
-const loadAssets = () => assets ||= Promise.all([gun.load(p => bar("gun", p)), loadDetector()]).catch(e => { assets = null; throw e; });
+const loadAssets = () => assets ||= Promise.all([gun.load(p => bar("gun", p)), eye.load(p => bar("model", p))]).catch(e => { assets = null; throw e; });
 const part = { gun: 0, model: 0 };
 function bar(k, p) { part[k] = p; $("loadBar").style.width = (part.gun * 25 + part.model * 75) + "%"; }
-async function loadDetector() {
-  const v = await import(VISION + "vision_bundle.mjs"); bar("model", 0.1);
-  const files = await v.FilesetResolver.forVisionTasks(VISION + "wasm"); bar("model", 0.3);
-  const r = await fetch(MODEL); if (!r.ok) throw new Error("model " + r.status);
-  const buf = new Uint8Array(await r.arrayBuffer()); bar("model", 0.6);
-  G.detector = await v.ObjectDetector.createFromOptions(files, {
-    baseOptions: { modelAssetBuffer: buf }, runningMode: "VIDEO", scoreThreshold: 0.42, maxResults: 6, categoryAllowlist: ["person"],
-  });
-  bar("model", 1);
-}
 
 let awake;
 async function keepAwake() { try { awake = await navigator.wakeLock?.request("screen"); } catch {} }
@@ -133,19 +121,23 @@ function isFoe(b) {                            // на человеке та о�
   return bandShare(sctx.getImageData(0, 0, 20, 20).data, band) >= BAND_MIN;
 }
 const look = document.createElement("canvas"); look.width = look.height = 320;
-const lctx = look.getContext("2d"); let step = 0, every = 50, gap = 50;
+const lctx = look.getContext("2d"); let step = 0, gap = 60;
 // Целиком соперник виден не в каждой области, а раз в 4–6 шагов. На медленном или горячем телефоне шаги реже, и помним дольше.
 const keepFor = () => Math.max(600, Math.min(1500, gap * 7));
-function detect(now) {                         // до 20 раз в секунду, на медленном телефоне реже
+function detect(now) {                         // до 16 раз в секунду, на медленном телефоне реже
   // В прицеле видно только середину кадра: её и считаем всем кадром, края не ищем.
   const vw = cam.videoWidth, vh = cam.videoHeight, W = vw / scope.css, H = vh / scope.css, ox = (vw - W) / 2, oy = (vh - H) / 2;
-  if (cam.readyState < 2 || !vw || now - G.detectAt < every || scope.dark(now) > 0.5) return;
-  gap += (Math.min(400, now - G.detectAt) - gap) * 0.2; G.detectAt = now; const v = lookAt(W, H, step++), t0 = performance.now(); let found;
-  try { lctx.drawImage(cam, ox + v.x, oy + v.y, v.w, v.h, 0, 0, 320, 320); found = G.detector.detectForVideo(look, now).detections; } catch { return; }
-  every = Math.min(140, Math.max(50, (performance.now() - t0) * 2));
+  if (cam.readyState < 2 || !vw || !eye.free(now) || now - G.detectAt < Math.max(60, eye.ms * 1.4) || scope.dark(now) > 0.5) return;
+  gap += (Math.min(400, now - G.detectAt) - gap) * 0.2; G.detectAt = now;
+  const v = lookAt(W, H, step++), id = G.view;
+  try { lctx.drawImage(cam, ox + v.x, oy + v.y, v.w, v.h, 0, 0, 320, 320); } catch { return; }
+  // Пока считали, могли сменить кратность или начать новый бой: такой ответ уже не нужен.
+  eye.look(look, now, found => { if (found && id === G.view) track(found, v, W, H, ox, oy, now); });
+}
+function track(found, v, W, H, ox, oy, now) {
   const kx = v.w / 320, ky = v.h / 320, inner = b => ({ x: b.x - ox, y: b.y - oy, w: b.w, h: b.h });
-  for (const { boundingBox: q } of found) {
-    const b = { x: ox + v.x + q.originX * kx, y: oy + v.y + q.originY * ky, w: q.width * kx, h: q.height * ky };
+  for (const q of found) {
+    const b = { x: ox + v.x + q.x * kx, y: oy + v.y + q.y * ky, w: q.w * kx, h: q.h * ky };
     if (isCut(inner(b), v, W, H)) continue;
     // Та же фигура, что и в прошлый раз? Тогда рамка едет плавно, а не прыгает.
     const old = G.tracks.find(t => t.at !== now && Math.hypot(t.x + t.w / 2 - b.x - b.w / 2, t.y + t.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(t.w, b.w));
@@ -186,7 +178,6 @@ async function prepare() {                     // общее начало для
   try { localStorage.setItem("nick", $("nick").value.trim()); } catch {}
   $("err").hidden = true; unlock(); keepAwake();
   if (!window.Peer) { fail("Нет связи. Проверь интернет и обнови страницу."); return false; }
-  G.map = $("gps").checked; if (G.map) map.start();            // айфон спрашивает про компас только из нажатия
   try { await startCamera(); } catch { fail("Нет доступа к камере. Разреши её: Настройки → Приложения → Safari → Камера."); return false; }
   loadAssets().catch(() => {});
   const c = G.conn; G.conn = null; c?.close();
@@ -331,7 +322,7 @@ function tryStart() {
   if (!G.ready || !G.foeReady) return;
   G.ready = G.foeReady = false; G.phase = "count";
   G.me.reset(performance.now()); G.kills = G.streak = 0; G.clips = freshClips(); G.reloadUntil = 0; G.trigger = false;
-  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = []; map.clear(); scope.off(performance.now());
+  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = []; G.view++; scope.off(performance.now());
   document.body.classList.remove("dead", "low"); gun.reset(); gun.up = true; gun.raise = 0;
   show(null); $("hud").hidden = false; fit(); hud(); cancelAnimationFrame(raf); loop();
   let n = 3;
@@ -390,16 +381,16 @@ function hitMark(kind, dmg, now) {
 // ---------- отрисовка ----------
 let raf = 0, back = 0;
 function fit() {
-  const d = Math.min(devicePixelRatio || 1, 2.5);
+  const d = Math.min(devicePixelRatio || 1, 2);
   view.width = innerWidth * d; view.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0);
 }
 addEventListener("resize", fit);
 
 function loop() {
-  if (G.phase !== "count" && G.phase !== "fight") { fx.hide(); return ctx.clearRect(0, 0, innerWidth, innerHeight); }
+  if (G.phase !== "count" && G.phase !== "fight") return ctx.clearRect(0, 0, innerWidth, innerHeight);
   raf = requestAnimationFrame(loop);
   const now = performance.now(), W = innerWidth, H = innerHeight;
-  scope.tick(now); fx.draw(W, H, now, scope.css); detect(now);
+  scope.tick(now); detect(now);
   if (G.me.tick(now)) {
     document.body.classList.remove("dead"); gun.up = true; gun.reset(); G.clips = freshClips(); G.reloadUntil = 0;
     banner("Снова в бою", ""); sendState(); hud();
@@ -413,12 +404,10 @@ function loop() {
   if (t) {
     const c = G.foe.hp <= 0 ? "#b9b4ad" : now < G.foe.shieldUntil ? "#8fd0ff" : RED;
     target(to(t), now, c);
-    if (G.map && G.foe.hp > 0 && now - t.at < 150) { const s = sight(t, cam.videoWidth, cam.videoHeight, scope.native); map.seen(s.deg, s.m, now); }
   }
   gun.draw(ctx, W, H, now); scope.draw(ctx, W, H, now, hot);
   if (G.me.alive && !scope.on && !scope.next) crosshair(W / 2, H / 2, aim, now);
   hitCross(W / 2, H / 2, now); marks(W / 2, H / 2, now);
-  if (G.map) { map.draw(now); if (map.status !== $("mapNote").textContent) $("mapNote").textContent = map.status; }
 }
 
 // Ник и здоровье над головой. Самого человека не выделяем: подсветка силуэта тормозила на iPhone 13.
@@ -481,7 +470,7 @@ function hud() {
   const n = G.clips[G.gun], sniper = G.gun === "sniper", z = scope.target;
   $("ammo").textContent = G.reloadUntil ? "…" : n; $("reload").classList.toggle("warn", n <= weapon().clip / 4 && !G.reloadUntil);
   $("swap").dataset.gun = G.gun; $("zoom").hidden = !sniper; $("zoom").textContent = z > 1 ? z + "×" : "Прицел"; $("zoom").classList.toggle("set", z > 1);
-  document.body.classList.toggle("scoped", scope.on); $("mapBox").hidden = !G.map;
+  document.body.classList.toggle("scoped", scope.on);
 }
 let bannerT;
 function banner(big, small, ms = 1300) {
@@ -499,18 +488,11 @@ hold($("reload"), reload);
 hold($("swap"), swap);
 hold($("zoom"), () => { if (G.phase === "fight" && G.me.alive && !G.reloadUntil) { play("scope"); scope.cycle(performance.now()); hud(); } });
 for (const id of ["exit", "leave", "cancel", "stop"]) $(id).onclick = () => home();
-let lookT;
-$("look").onclick = () => {                    // фильтр у каждого свой, телефон его запоминает
-  const keys = Object.keys(FILTERS), k = keys[(keys.indexOf(fx.mode) + 1) % keys.length]; fx.set(k);
-  try { localStorage.setItem("look", k); } catch {}
-  $("lookName").textContent = FILTERS[fx.mode]; clearTimeout(lookT); lookT = setTimeout(() => { $("lookName").textContent = ""; }, 1500);
-};
 $("again").onclick = () => { unlock(); $("again").disabled = true; $("overHint").textContent = `Ждём, когда ${G.foe.nick} нажмёт «Реванш»`; ready(); };
 for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.preventDefault());
 
-if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, scope, map, foe, zone, net };   // только для проверок
-let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); const b = localStorage.getItem("band"); if (Object.hasOwn(BANDS, b ?? "")) G.band = b; } catch {}
-fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "off");
+if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, scope, eye, foe, zone, net };   // только для проверок
+try { $("nick").value = localStorage.getItem("nick") || ""; const b = localStorage.getItem("band"); if (Object.hasOwn(BANDS, b ?? "")) G.band = b; } catch {}
 function readRoom() {                          // ссылку могли открыть и в уже открытой вкладке
   const raw = new URLSearchParams(location.hash.slice(1)).get("j"), code = readCode(raw);
   room = code && code !== net.code ? code : null; if (raw && !code) note("Ссылка старая. Попроси новую или введи код друга.");

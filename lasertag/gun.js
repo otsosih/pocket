@@ -17,7 +17,8 @@ export class Gun {
     let n = 0;
     await Promise.all(names.map(async k => {
       const im = new Image(); im.src = `gun/${k}.webp`; await im.decode();
-      this.img[k] = im; onP(++n / names.length);
+      try { this.img[k] = await createImageBitmap(im); } catch { this.img[k] = im; }   // уже распакованный кадр: без рывка при первом показе
+      onP(++n / names.length);
     }));
   }
   use(name) { this.name = name; this.set = SETS[name]; this.reset(); this.raise = 0; }

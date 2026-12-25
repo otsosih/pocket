@@ -96,10 +96,3 @@ export function isCut(b, v, vw, vh) {
   return (v.x > 0 && b.x < v.x + e) || (v.y > 0 && b.y < v.y + e)
     || (v.x + v.w < vw && b.x + b.w > v.x + v.w - e) || (v.y + v.h < vh && b.y + b.h > v.y + v.h - e);
 }
-
-// Где соперник относительно камеры: угол от её оси и примерное расстояние по росту.
-// 0,72 длинной стороны кадра: фокусное расстояние основной камеры айфона, 24–26 мм.
-export function sight(b, vw, vh, zoom = 1) {
-  const f = 0.72 * Math.max(vw, vh) * zoom;
-  return { deg: Math.atan((b.x + b.w / 2 - vw / 2) / f) * 180 / Math.PI, m: Math.max(2, Math.min(150, 1.75 * f / Math.max(1, b.h))) };
-}

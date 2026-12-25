@@ -83,8 +83,3 @@ test("приближение растягивает картинку от цен
   assert.deepEqual(c, { x: 320, y: 180, w: 10, h: 10 }); assert.equal(m({ x: 540, y: 360, w: 0, h: 0 }).x, 220);
 });
 
-test("угол и расстояние до соперника по рамке", () => {
-  const near = R.sight({ x: 590, y: 100, w: 100, h: 322 }, 1280, 720); assert.ok(Math.abs(near.deg) < 0.01); assert.ok(near.m > 4.5 && near.m < 5.5);
-  const right = R.sight({ x: 1180, y: 300, w: 100, h: 161 }, 1280, 720); assert.ok(right.deg > 25 && right.deg < 35); assert.ok(Math.abs(right.m / near.m - 2) < 0.01);
-  assert.ok(Math.abs(R.sight({ x: 590, y: 100, w: 100, h: 644 }, 1280, 720, 2).m - near.m) < 0.01);   // с зумом камеры расстояние то же
-});
