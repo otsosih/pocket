@@ -85,7 +85,7 @@ function paintMenu() {
   const web = /iP(hone|ad|od)/.test(navigator.userAgent) && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches;
   let shut; try { shut = localStorage.getItem("tip"); } catch {}
   $("tip").hidden = !web || (!room && !!shut); $("tipX").hidden = !!room;
-  $("tipText").textContent = room ? `Игра уже на экране «Домой»? Введи там код ${pretty(room)}` : "Поставь как приложение: Поделиться → На экран «Домой»";
+  $("tipText").textContent = room ? `Игра уже на экране «Домой»? Введи там код ${pretty(room)}` : "Установи: Поделиться → На экран «Домой»";
 }
 
 // ---------- камера, пистолет, распознавание ----------
@@ -204,7 +204,7 @@ $("share").onclick = () => navigator.share({ title: "Дуэль", url: roomLink(
 async function host() {
   if (!await begin()) return;
   if (guest) return accept(takeGuest());
-  want = "*"; show("wait"); say("Пусть друг наведёт камеру на код", "Или отправь ссылку. Бой начнётся, когда друг подключится.");
+  want = "*"; show("wait"); say("Пусть друг наведёт камеру на код", "Ещё можно отправить ссылку. Бой начнётся, когда друг подключится.");
   const qr = qrcode(0, "M"); qr.addData(roomLink(net.code)); qr.make();
   $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); $("myCode").textContent = pretty(net.code);
   $("qr").hidden = $("codeLine").hidden = false; canShare(true);
@@ -222,16 +222,16 @@ async function seek(code, pal) {
     if (r.conn) { op++; want = null; return bind(r.conn); }
     if (held?.open) return accept(held);
     held = null;
-    const stop = { busy: `${nick} уже в бою. Позови чуть позже.`, no: `${nick} сейчас не может.`, silent: `${nick} не отвечает.`, gone: `${nick} вышел из игры.` }[r.why];
+    const stop = { busy: `${nick} уже в бою. Позови чуть позже.`, no: `${nick} сейчас не может.`, silent: `${nick} не отвечает.`, gone: "Друг вышел из игры." }[r.why];
     if (stop) return fail(stop);
     if (r.why === "broker") say("Нет связи с сервером", "Проверь интернет. Пробую ещё раз.");
     else if (r.why === "menu") say("Друг в меню", "Пусть откроет на своём телефоне экран с кодом.");
     else if (r.why === "deaf") say(`${nick} не отвечает`, "Пусть откроет игру. Если она открыта, подключитесь к одному Wi-Fi.");
-    else if (pal) { say(`${nick} не в сети`, "Вызов придёт, как только он откроет игру. Или отправь ссылку."); want = "*"; canShare(true); }
+    else if (pal) { say(`${nick} не в сети`, "Вызов придёт, как только друг откроет игру. Ещё можно отправить ссылку."); want = "*"; canShare(true); }
     else say("Друг пока не в сети", "Проверь код и попроси друга открыть игру. Я продолжаю искать.");
     await sleep(3500); if (my !== op) return;
   }
-  fail(`${nick} так и не появился. Попробуй позже.`);
+  fail("Друг так и не появился. Попробуй позже.");
 }
 function accept(conn) { op++; want = held = null; net.hang(); tell(conn, { t: "yes" }); bind(conn); }
 
@@ -246,8 +246,8 @@ function knock(conn, code, nick) {
   }
   if (!net.friend(code)) return refuse(conn, "menu");
   if (want || guest) return refuse(conn, "busy");
-  const g = guest = { conn, code, nick, t: setTimeout(() => { dropGuest("silent"); note(`${nick} звал тебя на дуэль.`); }, 50000) };
-  conn.on("close", () => { if (guest !== g) return; dropGuest(); if (!$("wait").hidden) fail(`${nick} уже не ждёт.`); else note(`${nick} отменил вызов.`); });
+  const g = guest = { conn, code, nick, t: setTimeout(() => { dropGuest("silent"); note(`Пропущенный вызов: ${nick}.`); }, 50000) };
+  conn.on("close", () => { if (guest !== g) return; dropGuest(); if (!$("wait").hidden) fail(`${nick} уже не ждёт.`); else note(`Вызов отменён: ${nick}.`); });
   $("askText").textContent = `${nick} зовёт на дуэль`; $("ask").hidden = false; $("yes").focus({ preventScroll: true }); play("go");
 }
 function takeGuest() { const g = guest; guest = null; $("ask").hidden = true; clearTimeout(g?.t); return g?.conn; }
