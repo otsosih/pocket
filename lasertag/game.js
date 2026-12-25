@@ -1,11 +1,10 @@
 // Дуэль через камеру: два телефона, распознавание человека в кадре и оружие от первого лица.
-// Правила: rules.js (покрыты тестами), оружие: gun.js, оптика: scope.js, подсветка: glow.js, карта: map.js, звук: sound.js.
+// Правила: rules.js (покрыты тестами), оружие: gun.js, оптика: scope.js, карта: map.js, звук: sound.js.
 import { Fighter, HP, WIN, WEAPONS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, sight, BANDS, BAND_MIN, bandShare } from "./rules.js";
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
 import { Fx, FILTERS } from "./fx.js";
 import { Scope } from "./scope.js";
-import { Glow } from "./glow.js";
 import { MiniMap } from "./map.js";
 import { Net, readCode, codeOf, cleanNick, tell, refuse } from "./net.js";
 
@@ -13,11 +12,11 @@ const VISION = "./vendor/tasks-vision/", MODEL = "./vendor/efficientdet_lite0.tf
 const $ = id => document.getElementById(id);
 const panels = ["start", "loading", "wait", "over"];
 const show = name => { for (const p of panels) $(p).hidden = p !== name; };
-const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam), glow = new Glow(), map = new MiniMap($("map"));
+const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam), map = new MiniMap($("map"));
 const RED = "#ff4b3e", GREEN = "#7dff9b", CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 } };
 // Кратность сменилась: старые рамки уже не на своих местах, начинаем искать заново.
 const scope = new Scope(cam, CAMERA, () => {
-  G.tracks = []; glow.reset(); gun.scoped = scope.on; cam.style.transform = scope.css > 1.001 ? `scale(${scope.css})` : ""; hud();
+  G.tracks = []; gun.scoped = scope.on; cam.style.transform = scope.css > 1.001 ? `scale(${scope.css})` : ""; hud();
 });
 const weapon = () => WEAPONS[G.gun], freshClips = () => Object.fromEntries(Object.entries(WEAPONS).map(([k, w]) => [k, w.clip]));
 
@@ -111,7 +110,7 @@ async function loadDetector() {
   G.detector = await v.ObjectDetector.createFromOptions(files, {
     baseOptions: { modelAssetBuffer: buf }, runningMode: "VIDEO", scoreThreshold: 0.42, maxResults: 6, categoryAllowlist: ["person"],
   });
-  bar("model", 0.85); await glow.load(v, files); bar("model", 1);
+  bar("model", 1);
 }
 
 let awake;
@@ -165,11 +164,10 @@ function foe(now) {
   return G.tracks.filter(t => now - t.seenFoe < keepFor()).reduce((a, b) => a && far(a) <= far(b) ? a : b, null);
 }
 const toScreen = () => coverMap(cam.videoWidth || innerWidth, cam.videoHeight || innerHeight, innerWidth, innerHeight, scope.css);
-// Куда попадёт выстрел со сдвигом dx, dy от прицела (пиксели экрана). Сначала спрашиваем силуэт, без него рамку.
+// Куда попадёт выстрел со сдвигом dx, dy от прицела (пиксели экрана).
 function zone(t, dx = 0, dy = 0) {
   const s = toScreen()({ x: 0, y: 0, w: 1, h: 1 }).w, x = cam.videoWidth / 2 + dx / s, y = cam.videoHeight / 2 + dy / s;
-  const z = glow.hit(x, y, t, (scope.on ? 3 : 10) / s);
-  return z === undefined ? zoneAt(t, x, y) : z;
+  return zoneAt(t, x, y);
 }
 
 // ---------- связь ----------
@@ -333,7 +331,7 @@ function tryStart() {
   if (!G.ready || !G.foeReady) return;
   G.ready = G.foeReady = false; G.phase = "count";
   G.me.reset(performance.now()); G.kills = G.streak = 0; G.clips = freshClips(); G.reloadUntil = 0; G.trigger = false;
-  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = []; map.clear(); glow.reset(); scope.off(performance.now());
+  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = []; map.clear(); scope.off(performance.now());
   document.body.classList.remove("dead", "low"); gun.reset(); gun.up = true; gun.raise = 0;
   show(null); $("hud").hidden = false; fit(); hud(); cancelAnimationFrame(raf); loop();
   let n = 3;
@@ -414,16 +412,16 @@ function loop() {
   const t = foe(now), to = toScreen(), aim = !!t && G.foe.hp > 0 && !!zone(t), hot = aim ? RED : GREEN;
   if (t) {
     const c = G.foe.hp <= 0 ? "#b9b4ad" : now < G.foe.shieldUntil ? "#8fd0ff" : RED;
-    glow.update(cam, t, now); glow.draw(ctx, t, to, now, c, aim ? 1 : 0.65); target(to(t), now, c);
+    target(to(t), now, c);
     if (G.map && G.foe.hp > 0 && now - t.at < 150) { const s = sight(t, cam.videoWidth, cam.videoHeight, scope.native); map.seen(s.deg, s.m, now); }
-  } else glow.update(cam, null, now);
+  }
   gun.draw(ctx, W, H, now); scope.draw(ctx, W, H, now, hot);
   if (G.me.alive && !scope.on && !scope.next) crosshair(W / 2, H / 2, aim, now);
   hitCross(W / 2, H / 2, now); marks(W / 2, H / 2, now);
   if (G.map) { map.draw(now); if (map.status !== $("mapNote").textContent) $("mapNote").textContent = map.status; }
 }
 
-// Ник и здоровье над головой. Без плашек и рамок: самого человека подсвечивает glow.js.
+// Ник и здоровье над головой. Самого человека не выделяем: подсветка силуэта тормозила на iPhone 13.
 function target(b, now, c) {
   if (b.y < 92) return drawFoeShot(b, now);     // над головой нет места, а ник и здоровье есть на табло
   const dead = G.foe.hp <= 0, shield = now < G.foe.shieldUntil, text = dead ? `${G.foe.nick} выбыл` : shield ? `${G.foe.nick} под щитом` : G.foe.nick;
@@ -510,7 +508,7 @@ $("look").onclick = () => {                    // фильтр у каждого
 $("again").onclick = () => { unlock(); $("again").disabled = true; $("overHint").textContent = `Ждём, когда ${G.foe.nick} нажмёт «Реванш»`; ready(); };
 for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.preventDefault());
 
-if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, scope, glow, map, foe, zone, net };   // только для проверок
+if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, scope, map, foe, zone, net };   // только для проверок
 let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); const b = localStorage.getItem("band"); if (Object.hasOwn(BANDS, b ?? "")) G.band = b; } catch {}
 fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "pubg");
 function readRoom() {                          // ссылку могли открыть и в уже открытой вкладке
