@@ -3,7 +3,7 @@
 // sight, muzzle, port: прицельная точка, дуло и окно гильзы в долях ширины кадра. eject: когда вылетает гильза.
 const SETS = {
   pistol: { pre: "", fire: [["f1", 45], ["f2", 40], ["f3", 45], ["f4", 60]], reload: 18, sight: 0.193, muzzle: [0.5, 0.24], port: [0.51, 0.26], eject: 0, kick: 1, flash: 1 },
-  sniper: { pre: "s_", fire: [["f1", 60], ["f2", 70], ["f3", 90]], reload: 12, bolt: { n: 10, from: 380, to: 1380 }, sight: 0.18, muzzle: [0.5, 0.24], port: [0.52, 0.4], eject: 820, kick: 2.2, flash: 1.5 },
+  sniper: { pre: "s_", fire: [["f1", 60], ["f2", 70], ["f3", 90]], reload: 8, bolt: { n: 6, from: 380, to: 1380 }, sight: 0.18, muzzle: [0.507, 0.183], port: [0.611, 0.385], eject: 820, side: -1, kick: 2.2, flash: 1.5 },
 };
 const pad = i => String(i).padStart(2, "0");
 const RATIO = 0.92;                          // высота кадра к ширине
@@ -32,7 +32,7 @@ export class Gun {
   fire(now, W, H) {
     this.shotAt = now; this.kick = 1; this.lean = (Math.random() - 0.5) * 2; if (this.scoped) return;
     const p = this.place(W, H), k = p.w / 480, { port, muzzle, eject } = this.set, from = now + eject, r = Math.random;
-    this.bits.push({ t: "case", from, x: p.x + port[0] * p.w, y: p.y + port[1] * p.w, vx: (190 + r() * 130) * k, vy: -(330 + r() * 110) * k, a: r() * 6, va: 14 + r() * 12, k: eject ? k * 1.5 : k, end: from + 900 });
+    this.bits.push({ t: "case", from, x: p.x + port[0] * p.w, y: p.y + port[1] * p.w, vx: (190 + r() * 130) * k * (this.set.side || 1), vy: -(330 + r() * 110) * k, a: r() * 6, va: 14 + r() * 12, k: eject ? k * 1.5 : k, end: from + 900 });
     for (let i = 0; i < 2; i++) this.bits.push({ t: "smoke", from: now, x: p.x + muzzle[0] * p.w + (r() - 0.5) * 10, y: p.y + muzzle[1] * p.w, vx: (r() - 0.5) * 24, vy: -46 - r() * 30, k, start: now, end: now + 650 });
   }
   reload(now, ms) { this.reloadAt = now; this.reloadMs = ms; }
