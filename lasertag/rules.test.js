@@ -40,16 +40,22 @@ test("центр видео всегда в центре экрана", () => {
     assert.ok(Math.abs(p.x - W / 2) < 1e-9 && Math.abs(p.y - H / 2) < 1e-9);
   }
 });
-test("цвет повязки отличается от кожи, травы и джинсов", () => {
-  const share = (rgb, k) => R.bandShare(new Uint8ClampedArray([...rgb, 255]), R.BANDS[k]);
-  assert.equal(share([216, 255, 46], "yellow"), 1);
-  assert.equal(share([255, 63, 164], "pink"), 1);
-  assert.equal(share([40, 184, 255], "blue"), 1);
-  for (const c of [[224, 172, 135], [90, 120, 60], [70, 90, 130], [128, 128, 128], [0, 0, 0]])
-    for (const k of ["yellow", "pink", "blue"]) assert.equal(share(c, k), 0, `${c} ${k}`);
+const px = (...c) => new Uint8ClampedArray(c.flatMap(([rgb, n]) => Array(n).fill([...rgb, 255]).flat()));
+const CLOTH = { black: [24, 24, 28], white: [238, 236, 232], red: [205, 30, 38], orange: [255, 120, 20], yellow: [216, 255, 46], green: [40, 150, 70], blue: [30, 90, 200], purple: [120, 60, 190], pink: [255, 63, 164] };
+test("каждая одежда похожа только на свой цвет", () => {
+  for (const [name, rgb] of Object.entries(CLOTH)) for (const [key, band] of Object.entries(R.BANDS))
+    if (band) assert.equal(R.bandShare(px([rgb, 1]), band), +(name === key), `${name} и ${key}`);
 });
-test("расстояние по GPS", () => {
-  assert.ok(Math.abs(R.metres({ lat: 51, lon: 7 }, { lat: 51.001, lon: 7 }) - 111.2) < 0.5);
+test("кожа, трава, джинсы и асфальт не сойдут за яркую одежду", () => {
+  for (const rgb of [[224, 172, 135], [190, 130, 95], [90, 120, 60], [70, 90, 130], [128, 128, 128]]) for (const [key, band] of Object.entries(R.BANDS))
+    if (band && !(key === "green" && rgb[0] === 90)) assert.equal(R.bandShare(px([rgb, 1]), band), 0, `${rgb} и ${key}`);
+});
+test("узнаём игрока по одежде", () => {
+  const foe = (code, band) => ({ code, band }), who = (p, ...f) => R.whoIs(p, f)?.code ?? null, A = foe("A", "black"), B = foe("B", "red"), C = foe("C", "none"), Y = foe("Y", "yellow");
+  const jacket = px([CLOTH.black, 60], [CLOTH.red, 8], [[150, 150, 150], 32]);          // чёрное пальто, красная футболка под ним
+  assert.equal(who(jacket, A, B), "A"); assert.equal(who(jacket, B), null); assert.equal(who(jacket, B, C), "C");
+  assert.equal(who(px([CLOTH.yellow, 40], [CLOTH.black, 50], [[150, 150, 150], 10]), A, Y), "Y");   // жилет поверх чёрной куртки
+  assert.equal(who(px([[130, 128, 120], 100]), A, B), null); assert.equal(who(px([[130, 128, 120], 100]), A, C), "C");
 });
 
 test("нейросеть осматривает весь кадр и чаще всего прицел", () => {

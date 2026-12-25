@@ -46,10 +46,11 @@
   input[type=text] { font: 600 18px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--cream); border: 0; border-radius: 8px; padding: 13px 14px; width: 100%; -webkit-user-select: text; user-select: text; }
   input::placeholder { color: #1a121099; }
   fieldset { border: 0; padding: 0; min-width: 0; } legend { padding: 0; font-weight: 600; margin-bottom: 6px; } legend small { display: block; font-size: 14px; font-weight: 400; }
-  #bands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  #bands button { font: 600 13px/1.1 -apple-system, system-ui, sans-serif; background: #1a12101f; border-radius: 8px; padding: 9px 4px 8px; display: grid; justify-items: center; align-content: start; gap: 6px; min-height: 58px; }
+  #bands { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  #bands button { font: 600 12px/1.1 -apple-system, system-ui, sans-serif; background: #1a12101f; border-radius: 8px; padding: 9px 2px 8px; display: grid; justify-items: center; align-content: start; gap: 6px; min-height: 58px; }
   #bands i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); }
   #bands [aria-pressed=true] { background: var(--ink); color: var(--cream); } #bands [aria-pressed=true] i { border-color: var(--cream); }
+  #bands .taken:not([aria-pressed=true]) { opacity: .4; }
   .main, .alt { border-radius: 8px; padding: 14px; min-height: 56px; width: 100%; }
   .main { background: var(--ink); color: var(--cream); font-size: 20px; } .main:active { background: #000; }
   .alt { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
@@ -58,23 +59,24 @@
   .has .poster { height: 132px; } .has #lead { display: none; }
   .head { display: flex; justify-content: space-between; align-items: center; } .head h2 { font-size: 24px; }
   .link { min-height: 44px; padding: 0 0 0 16px; background: none; font: 600 15px/1 -apple-system, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px; }
-  #pals { list-style: none; padding: 0; display: grid; gap: 8px; }
-  #pals li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; background: var(--cream); border-radius: 8px; padding: 8px 8px 8px 14px; }
-  #pals i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #1a121080; } #pals .on i { background: #1f9d4d; border-color: #1f9d4d; }
-  #pals b { display: block; font: 800 20px/1.15 Tektur, system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #pals small { font-size: 14px; }
-  #pals button { min-height: 48px; padding: 0 16px; border-radius: 8px; background: none; box-shadow: inset 0 0 0 2px var(--ink); } #pals .on button { background: var(--ink); color: var(--cream); }
-  #me { display: contents; } #me > summary { display: none; } #me .in { display: grid; gap: 12px; }
-  .has #me { display: block; } .has #me > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-weight: 600; cursor: pointer; list-style: none; }
+  .rows { list-style: none; padding: 0; display: grid; gap: 8px; }
+  .rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; background: var(--cream); border-radius: 8px; padding: 8px 8px 8px 14px; }
+  .rows i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #1a121080; } #pals .on i { background: #1f9d4d; border-color: #1f9d4d; } #crew i, #mates i { width: 22px; height: 22px; border-color: var(--ink); }
+  .rows b { display: block; font: 800 20px/1.15 Tektur, system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rows small { font-size: 14px; }
+  .rows button { min-height: 48px; padding: 0 16px; border-radius: 8px; background: none; box-shadow: inset 0 0 0 2px var(--ink); } .rows .on button { background: var(--ink); color: var(--cream); }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-weight: 600; cursor: pointer; list-style: none; }
+  #me > summary { display: none; } .has #me > summary { display: flex; } .has #me label { font-size: 0; gap: 0; }
+  .col { display: grid; gap: 14px; align-content: center; } #qrBox { display: grid; } #qrBox .alt { margin-top: 12px; }
   summary::-webkit-details-marker { display: none; } summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } summary svg { width: 16px; flex: none; transition: transform .2s; } [open] > summary svg { transform: rotate(180deg); }
   #codeForm { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; } #codeForm button { width: auto; min-height: 48px; padding: 0 20px; } #code { text-transform: uppercase; } #code::placeholder { text-transform: none; }
   #tip { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.3; } #tipX { flex: none; width: 44px; height: 44px; margin: -6px -14px -6px 0; background: none; display: grid; place-items: center; } #tipX svg { width: 14px; }
   #codeLine b { display: block; font: 900 38px/1.15 Tektur, system-ui; letter-spacing: .04em; color: var(--cream); -webkit-user-select: text; user-select: text; }
   #ask { z-index: 6; background: var(--ink); color: var(--cream); } #ask .box { gap: 18px; } #ask img { width: min(260px, 46vh); align-self: center; } #ask h1 { font-size: clamp(40px, 12vw, 60px); font-weight: 900; line-height: 1; letter-spacing: -.03em; overflow-wrap: anywhere; }
   #ask .main { background: var(--field); color: var(--ink); } #ask .alt { box-shadow: inset 0 0 0 2px var(--cream); } #ask :focus-visible { outline-color: var(--cream); }
-  #pal { display: grid; gap: 8px; } #palText:empty { display: none; } #palText { font-weight: 600; }
-  #netErr, #err { background: var(--ink); color: var(--cream); border-radius: 8px; padding: 12px 14px; }
+  #table { border-collapse: collapse; font: 800 20px/1.2 Tektur, system-ui; font-variant-numeric: tabular-nums; } #table th { font: 600 14px/1.3 -apple-system, system-ui, sans-serif; text-align: right; padding-bottom: 4px; } #table td { padding: 8px 0; border-top: 2px solid #1a121040; text-align: right; } #table tr > :first-child { text-align: left; } #table .mine { color: var(--cream); } #overHint:empty, #mates:empty { display: none; }
+  #netErr, .err { background: var(--ink); color: var(--cream); border-radius: 8px; padding: 12px 14px; }
   .bar { height: 14px; background: #1a121033; border-radius: 3px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .3s; }
-  #qr { background: var(--cream); border-radius: 12px; padding: 16px; width: min(270px, 38vh); align-self: center; } #qr svg { display: block; width: 100%; height: auto; }
+  .qr { background: var(--cream); border-radius: 12px; padding: 16px; width: min(270px, 38vh); margin: 0 auto; } .qr svg { display: block; width: 100%; height: auto; }
   #over { background: #e2743aeb; } #over[data-r=lose] { background: #5d7484f0; }
   #over h1 { font-size: clamp(46px, 14vw, 72px); font-weight: 900; letter-spacing: -.03em; line-height: 1; color: var(--cream); }
   .result { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; font: 900 84px/.9 Tektur, system-ui; font-variant-numeric: tabular-nums; }
@@ -90,6 +92,9 @@
   #foeHp i { background: var(--red); } #foeHp { direction: rtl; } .cells i.off { background: #ffffff26 !important; }
   #score { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; } #score b:first-child { color: var(--green); } #score b:last-child { color: var(--red); } #score span { opacity: .5; font-size: 24px; }
   #exit { position: absolute; top: calc(var(--t) + 62px); right: calc(var(--r) - 6px); width: 44px; height: 44px; display: grid; place-items: center; background: none; } #exit svg { width: 30px; height: 30px; padding: 8px; border-radius: 50%; background: var(--glass); }
+  #rivals { position: absolute; top: calc(var(--t) + 62px); left: var(--l); width: 124px; list-style: none; padding: 0; display: grid; gap: 4px; font: 700 13px/1.2 Tektur, system-ui; } #rivals li { position: relative; display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px 7px; background: var(--glass); border-radius: 6px; overflow: hidden; }
+  #rivals li:nth-child(n+5) { display: none; }
+  #rivals span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #rivals b { color: var(--red); } #rivals i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--red); }
   #big { position: absolute; left: 12px; right: 12px; top: 23%; text-align: center; text-shadow: 0 2px 10px #000b; } #big b { display: block; font-weight: 900; font-size: 58px; line-height: 1; letter-spacing: -.02em; } #big small { display: block; margin-top: 8px; font: 600 16px/1.3 -apple-system, system-ui, sans-serif; }
   .pad { position: absolute; bottom: calc(var(--b) + 14px); border-radius: 50%; display: grid; place-content: center; justify-items: center; touch-action: none; color: #fff; }
   #fire { right: calc(var(--r) + 4px); width: 104px; height: 104px; background: radial-gradient(circle at 50% 38%, #ff8a4c, #d8431c 62%, #a92b0d); box-shadow: 0 0 0 5px #120f0dcc, 0 0 0 7px #ffffff40, 0 6px 14px 6px #0007; font-size: 19px; font-weight: 900; transition: transform .05s; }
@@ -107,14 +112,16 @@
     #start .box { max-width: 820px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 36px; align-content: center; gap: 10px 36px; }
     #start .poster { height: 196px; } .poster h1 { font-size: 92px; } .poster img:first-child { left: -12%; } .poster img:last-child { right: 0; bottom: -4%; }
     #start #lead, legend small { display: none !important; } #bands button { min-height: 52px; } #start .main { min-height: 50px; padding: 10px; }
-    #start .box { grid-template-rows: auto auto auto; } #start .fold { grid-column: 2; grid-row: 1 / span 3; display: grid; gap: 10px; align-content: center; } #start .in { gap: 8px; }
+    #start .box { grid-template-rows: auto auto auto; } #start .fold { grid-column: 2; grid-row: 1 / span 3; display: grid; gap: 10px; align-content: center; }
     #over .box { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 36px; align-content: center; } #over h1 { grid-area: 1 / 1 / span 2; font-size: 54px; align-self: end; } #over .result { grid-area: 3 / 1 / span 2; align-self: start; } #over .box > :not(h1, .result) { grid-column: 2; }
     #ask .box { max-width: 760px; display: grid; grid-template-columns: auto 1fr; column-gap: 32px; align-content: center; } #ask img { grid-row: 1 / span 3; }
-    #wait .box { max-width: 720px; display: grid; grid-template-columns: auto 1fr; column-gap: 28px; align-content: center; } #wait #qr { grid-row: 1 / span 5; width: min(270px, 74vh); }
+    #lobby .box { max-width: 820px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-content: center; align-items: start; } #lobby .col { gap: 8px; } #lobby .main, #lobby .alt { min-height: 48px; padding: 8px; }
+    .two { max-width: 760px !important; display: grid !important; grid-template-columns: auto 1fr; column-gap: 28px; align-content: center; } .two .qr { grid-row: 1 / span 6; width: min(270px, 74vh); align-self: center; }
+    #rivals { top: calc(var(--t) + 58px); }
     #big { top: 31%; } #big b { font-size: 44px; }
     #fire { width: 112px; height: 112px; right: calc(var(--r) + 14px); } #reload { left: calc(var(--l) + 14px); } #swap { left: calc(var(--l) + 24px); }
     #zoom { right: calc(var(--r) + 142px); bottom: calc(var(--b) + 22px); } #exit { top: var(--t); }
-    .scoped .top { opacity: 0; }
+    .scoped .top, .scoped #rivals { opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .low::after { animation: none; } }
 </style>
@@ -131,6 +138,7 @@
     <div class="side"><span id="foeNick"></span><div class="cells" id="foeHp" role="img"><i></i><i></i><i></i><i></i></div></div>
   </div>
   <button id="exit" aria-label="Выйти из боя"><svg viewBox="0 0 14 14" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
+  <ul id="rivals"></ul>
   <div id="big" aria-live="polite"></div>
   <button class="pad" id="reload" aria-label="Перезарядить"><span id="ammo">12</span><small>заряд</small></button>
   <button class="pad" id="swap" aria-label="Сменить оружие"><img src="gun/icon_p.svg" alt=""><img src="gun/icon_s.svg" alt=""></button>
@@ -140,51 +148,64 @@
 
 <section class="panel" id="start"><div class="box">
   <div class="poster"><img src="gun/hero.webp" alt=""><h1>Дуэль</h1><img src="gun/hero.webp" alt=""></div>
-  <p id="lead">Два телефона, один двор. Поймай друга в прицел раньше, чем он тебя.</p>
+  <p id="lead"></p>
   <div class="fold">
   <div id="netErr" role="status" hidden>Нет связи с сервером. Проверь интернет, я пробую снова.</div>
-  <div id="err" role="alert" hidden></div>
-  <div id="friends" hidden><div class="head"><h2>Друзья</h2><button class="link" id="edit" type="button">Изменить</button></div><ul id="pals"></ul></div>
-  <details id="me" open><summary><span id="meText"></span><svg viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l6 6 6-6"/></svg></summary><div class="in">
+  <div class="err" id="err" role="alert" hidden></div>
+  <div id="friends" hidden><div class="head"><h2>Друзья</h2><button class="link" id="edit" type="button">Изменить</button></div><ul class="rows" id="pals"></ul></div>
+  <button class="main" id="go"></button>
+  <button class="alt" id="plus">Добавить друга</button>
+  <details id="me" open><summary><span id="meText"></span><svg viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l6 6 6-6"/></svg></summary>
   <label class="name">Твой ник <input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Например, Макс"></label>
-  <fieldset><legend>Что на тебе надето <small>Яркое не спутать с прохожими</small></legend><div id="bands"></div></fieldset>
-  </div></details>
-  <button class="main" id="go">Вызвать друга</button>
+  </details>
   </div>
-  <form id="codeForm"><input type="text" id="code" aria-label="Код друга" placeholder="Код друга" maxlength="80" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="alt">Войти</button></form>
   <div id="tip" hidden><span id="tipText"></span><button id="tipX" type="button" aria-label="Скрыть подсказку"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
+</div></section>
+
+<section class="panel" id="add" hidden><div class="box two">
+  <div class="qr" id="addQr"></div>
+  <h2>Добавить друга</h2>
+  <div class="err" id="err2" role="alert" hidden></div>
+  <p id="codeLine">Друг наводит камеру на QR или вводит твой код <b id="myCode"></b></p>
+  <form id="codeForm"><input type="text" id="code" aria-label="Код друга" placeholder="Код друга" maxlength="80" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="main">Добавить</button></form>
+  <button class="alt" id="addShare" hidden>Отправить ссылку</button>
+  <button class="alt" id="addBack">Назад</button>
 </div></section>
 
 <section class="panel" id="wait" hidden><div class="box">
   <h2 id="waitText"></h2>
-  <div id="qr" hidden></div>
-  <p id="codeLine" hidden>Или введёт твой код в игре <b id="myCode"></b></p>
   <p id="waitHint" aria-live="polite"></p>
-  <button class="main" id="share" hidden>Отправить ссылку</button>
   <button class="alt" id="cancel">Отмена</button>
 </div></section>
 
-<section class="panel" id="loading" hidden><div class="box">
-  <h2 id="loadText"></h2>
-  <div class="bar"><i id="loadBar"></i></div>
-  <p>В первый раз скачается около 20 МБ.</p>
-  <button class="alt" id="stop">Отмена</button>
+<section class="panel" id="lobby" hidden><div class="box">
+  <div class="col"><h2 id="lobbyText"></h2>
+  <div class="err" id="err3" role="alert" hidden></div>
+  <ul class="rows" id="crew"></ul>
+  <details id="qrBox"><summary><span>Позвать по QR или ссылке</span><svg viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l6 6 6-6"/></svg></summary><div class="qr" id="qr"></div><button class="alt" id="share" hidden>Отправить ссылку</button></details></div>
+  <div class="col"><fieldset><legend>Что на тебе надето <small>По цвету игра отличает игроков</small></legend><div id="bands"></div></fieldset>
+  <div id="load"><div class="bar"><i id="loadBar"></i></div><p>В первый раз скачается около 20 МБ.</p></div>
+  <p id="lobbyHint" aria-live="polite"></p>
+  <button class="main" id="begin">Начать</button>
+  <button class="alt" id="quit">Выйти</button></div>
 </div></section>
 
 <section class="panel" id="over" hidden><div class="box">
   <h1 id="overText"></h1>
-  <div class="result"><div><small>Ты</small><span id="overMe"></span></div><div>:</div><div><small id="overFoeNick"></small><span id="overFoe"></span></div></div>
-  <p id="overHint" aria-live="polite" style="min-height:1.4em"></p>
-  <button class="main" id="again">Реванш</button>
-  <div id="pal" hidden><p id="palText" aria-live="polite"></p><button class="alt" id="palBtn">Добавить в друзья</button></div>
+  <div class="result" id="result"><div><small>Ты</small><span id="overMe"></span></div><div>:</div><div><small id="overFoeNick"></small><span id="overFoe"></span></div></div>
+  <table id="table" hidden></table>
+  <p id="overHint" aria-live="polite"></p>
+  <button class="main" id="again">Ещё раунд</button>
+  <ul class="rows" id="mates"></ul>
+  <button class="alt" id="crewBack">К игрокам</button>
   <button class="alt" id="leave">В меню</button>
 </div></section>
 
 <section class="panel" id="ask" role="alertdialog" aria-labelledby="askText" hidden><div class="box">
   <img src="gun/hero.webp" alt="">
   <h1 id="askText"></h1>
-  <button class="main" id="yes">Принять</button>
-  <button class="alt" id="no">Не сейчас</button>
+  <button class="main" id="yes"></button>
+  <button class="alt" id="no"></button>
 </div></section>
 
 <script src="vendor/peerjs.min.js"></script>
