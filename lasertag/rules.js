@@ -1,7 +1,11 @@
 // Правила и геометрия без экрана и сети: их проверяет rules.test.js.
-export const HP = 100, CLIP = 12, RELOAD_MS = 1500, FIRE_MS = 230;
+export const HP = 100;
 export const RESPAWN_MS = 5000, SHIELD_MS = 2000, WIN = 10;
-export const DAMAGE = { body: 25, head: 50 };
+// Снайперка сильнее, но между выстрелами передёргивает затвор, а без прицела пуля уходит вбок (hip, доля экрана).
+export const WEAPONS = {
+  pistol: { clip: 12, fireMs: 230, reloadMs: 1500, body: 25, head: 50, hip: 0 },
+  sniper: { clip: 5, fireMs: 1500, reloadMs: 2600, body: 75, head: 100, hip: 0.07 },
+};
 
 // Здоровье каждый считает у себя: соперник только сообщает, куда попал.
 export class Fighter {
@@ -10,8 +14,8 @@ export class Fighter {
   get alive() { return this.hp > 0; }
   shielded(now) { return now < this.shieldUntil; }
   // zone: "body" | "head". Возвращает "miss", "hit" или "kill".
-  takeHit(zone, now) {
-    const dmg = Object.hasOwn(DAMAGE, zone) ? DAMAGE[zone] : 0;
+  takeHit(zone, now, weapon = "pistol") {        // zone и weapon приходят по сети, поэтому проверяем
+    const dmg = (zone === "body" || zone === "head") && Object.hasOwn(WEAPONS, weapon) ? WEAPONS[weapon][zone] : 0;
     if (!dmg || !this.alive || this.shielded(now)) return "miss";
     this.hp = Math.max(0, this.hp - dmg);
     if (this.alive) return "hit";
@@ -42,8 +46,9 @@ export function overlap(a, b) { // какая часть меньшей рамк
 }
 
 // Видео заполняет экран с обрезкой краёв (object-fit: cover).
-export function coverMap(vw, vh, W, H) {
-  const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+// zoom: во сколько раз видео дополнительно растянуто от центра.
+export function coverMap(vw, vh, W, H, zoom = 1) {
+  const s = Math.max(W / vw, H / vh) * zoom, ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
   return b => ({ x: b.x * s + ox, y: b.y * s + oy, w: b.w * s, h: b.h * s });
 }
 
@@ -90,4 +95,11 @@ export function isCut(b, v, vw, vh) {
   const e = v.w * 0.015;
   return (v.x > 0 && b.x < v.x + e) || (v.y > 0 && b.y < v.y + e)
     || (v.x + v.w < vw && b.x + b.w > v.x + v.w - e) || (v.y + v.h < vh && b.y + b.h > v.y + v.h - e);
+}
+
+// Где соперник относительно камеры: угол от её оси и примерное расстояние по росту.
+// 0,72 длинной стороны кадра: фокусное расстояние основной камеры айфона, 24–26 мм.
+export function sight(b, vw, vh, zoom = 1) {
+  const f = 0.72 * Math.max(vw, vh) * zoom;
+  return { deg: Math.atan((b.x + b.w / 2 - vw / 2) / f) * 180 / Math.PI, m: Math.max(2, Math.min(150, 1.75 * f / Math.max(1, b.h))) };
 }

@@ -68,3 +68,23 @@ test("обрезанный краем области человек не счи�
   assert.ok(!R.isCut({ x: 600, y: 260, w: 60, h: 180 }, z, 1280, 720));
   assert.ok(!R.isCut({ x: 400, y: 0, w: 250, h: 720 }, R.lookAt(1280, 720, 0), 1280, 720));   // край самого кадра
 });
+
+test("снайперка: два попадания в тело или одно в голову", () => {
+  const a = new R.Fighter(); a.shieldUntil = 0;
+  assert.deepEqual([a.takeHit("body", 1, "sniper"), a.takeHit("body", 1, "sniper")], ["hit", "kill"]);
+  const b = new R.Fighter(); b.shieldUntil = 0; assert.equal(b.takeHit("head", 1, "sniper"), "kill");
+  const c = new R.Fighter(); c.shieldUntil = 0;
+  for (const w of ["constructor", "bomb", null, 5]) assert.equal(c.takeHit("body", 1, w), "miss");
+  assert.equal(c.takeHit("clip", 1, "sniper"), "miss"); assert.equal(c.hp, R.HP);
+});
+
+test("приближение растягивает картинку от центра", () => {
+  const m = R.coverMap(1280, 720, 640, 360, 2), c = m({ x: 640, y: 360, w: 10, h: 10 });
+  assert.deepEqual(c, { x: 320, y: 180, w: 10, h: 10 }); assert.equal(m({ x: 540, y: 360, w: 0, h: 0 }).x, 220);
+});
+
+test("угол и расстояние до соперника по рамке", () => {
+  const near = R.sight({ x: 590, y: 100, w: 100, h: 322 }, 1280, 720); assert.ok(Math.abs(near.deg) < 0.01); assert.ok(near.m > 4.5 && near.m < 5.5);
+  const right = R.sight({ x: 1180, y: 300, w: 100, h: 161 }, 1280, 720); assert.ok(right.deg > 25 && right.deg < 35); assert.ok(Math.abs(right.m / near.m - 2) < 0.01);
+  assert.ok(Math.abs(R.sight({ x: 590, y: 100, w: 100, h: 644 }, 1280, 720, 2).m - near.m) < 0.01);   // с зумом камеры расстояние то же
+});

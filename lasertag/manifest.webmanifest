@@ -1,0 +1,9 @@
+{
+  "name": "Дуэль", "short_name": "Дуэль", "lang": "ru", "id": "./", "start_url": "./", "scope": "./",
+  "display": "standalone", "orientation": "any", "theme_color": "#e2743a", "background_color": "#e2743a",
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/512-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

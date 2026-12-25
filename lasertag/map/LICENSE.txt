@@ -1,0 +1,24 @@
+Map data in this folder (t*.bin)
+================================
+
+Contains information from OpenStreetMap, (c) OpenStreetMap contributors,
+https://www.openstreetmap.org/copyright
+made available under the Open Database License (ODbL) 1.0,
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Obtained through Overture Maps Foundation, https://overturemaps.org,
+release 2026-12-16.0, these types:
+  transportation/segment, buildings/building,
+  base/land_use, base/land, base/water
+
+Only features whose geometry comes from OpenStreetMap were used. Features that
+Overture took from TomTom, Microsoft ML Buildings and Esri Community Maps
+were left out.
+
+Changes made: cut to the Leverkusen area (about lon 6.88..7.12, lat 50.99..51.11),
+split into 1024 m tiles, projected to metres from 51.05 N 7.00 E, simplified and
+rounded to 0.5 m, buildings under 12 square metres removed. Names, addresses and all other
+attributes were dropped; only a drawing class per feature is kept.
+The binary layout is described above decodeTile() in ../map.js.
+
+These tiles are a derivative database and are offered under the same licence, ODbL 1.0.
