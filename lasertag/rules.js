@@ -39,12 +39,6 @@ export function zoneAt(box, px, py) {
   return head ? "head" : "body";
 }
 
-export function overlap(a, b) { // какая часть меньшей рамки лежит внутри другой
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-  return w <= 0 || h <= 0 ? 0 : (w * h) / Math.min(a.w * a.h, b.w * b.h);
-}
-
 // Видео заполняет экран с обрезкой краёв (object-fit: cover).
 // zoom: во сколько раз видео дополнительно растянуто от центра.
 export function coverMap(vw, vh, W, H, zoom = 1) {
@@ -52,14 +46,19 @@ export function coverMap(vw, vh, W, H, zoom = 1) {
   return b => ({ x: b.x * s + ox, y: b.y * s + oy, w: b.w * s, h: b.h * s });
 }
 
-// Цвет повязки: оттенок от/до, насыщенность и яркость не меньше.
+// Одежда, по которой различаем игроков. Цветная: оттенок от/до, насыщенность и яркость не меньше. Чёрная и белая: по яркости.
 export const BANDS = {
   none: null,
-  yellow: { name: "Жёлтый жилет", css: "#d8ff2e", hue: [48, 78], s: 0.55, v: 0.6 },
-  pink: { name: "Розовый", css: "#ff3fa4", hue: [305, 345], s: 0.45, v: 0.5 },
-  blue: { name: "Голубой", css: "#28b8ff", hue: [185, 222], s: 0.68, v: 0.5 },
+  black: { name: "Чёрный", css: "#17181b", dark: 0.24 },
+  white: { name: "Белый", css: "#ffffff", light: 0.65, grey: 0.18 },
+  red: { name: "Красный", css: "#e8262b", hue: [345, 371], s: 0.6, v: 0.3 },
+  orange: { name: "Оранж", css: "#ff8a1f", hue: [12, 42], s: 0.75, v: 0.5 },
+  yellow: { name: "Жёлтый", css: "#e6f02c", hue: [43, 80], s: 0.5, v: 0.4 },
+  green: { name: "Зелёный", css: "#2fae4e", hue: [81, 172], s: 0.4, v: 0.25 },
+  blue: { name: "Синий", css: "#2b8cff", hue: [180, 250], s: 0.5, v: 0.3 },
+  purple: { name: "Лиловый", css: "#8a4be0", hue: [251, 295], s: 0.35, v: 0.25 },
+  pink: { name: "Розовый", css: "#ff4fa8", hue: [296, 344], s: 0.35, v: 0.5 },
 };
-export const BAND_MIN = 0.02;
 
 export function bandShare(rgba, band) { // доля точек нужного цвета
   let hit = 0;
@@ -67,19 +66,25 @@ export function bandShare(rgba, band) { // доля точек нужного ц
   for (let i = 0; i < rgba.length; i += 4) {
     const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
     const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    if (band.dark) { if (max < band.dark * 255) hit++; continue; }
+    if (band.light) { if (max > band.light * 255 && d < band.grey * max) hit++; continue; }
     if (max < band.v * 255 || d < band.s * max || !d) continue;
     let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h = (h * 60 + 360) % 360;
+    h = (h * 60 + 360) % 360; if (h < band.hue[1] - 360) h += 360;     // красный лежит по обе стороны нуля
     if (h >= band.hue[0] && h <= band.hue[1]) hit++;
   }
   return n ? hit / n : 0;
 }
-
-export function metres(a, b) { // расстояние между точками GPS
-  const R = 6371000, rad = Math.PI / 180;
-  const p = (b.lat - a.lat) * rad, q = (b.lon - a.lon) * rad;
-  const k = Math.sin(p / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(q / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(k));
+// Кто это из соперников, судя по одежде. Яркие цвета вокруг редки, поэтому весят вдвое больше чёрного и белого.
+// Ни один цвет не подошёл: значит, это игрок в обычной одежде, если такой есть, иначе прохожий.
+export function whoIs(rgba, foes) {
+  let best = null, top = 0;
+  for (const f of foes) {
+    const band = BANDS[f.band]; if (!band) continue;
+    const share = bandShare(rgba, band), score = band.hue ? share * 2 : share;
+    if (share >= (band.hue ? 0.15 : 0.35) && score > top) { top = score; best = f; }
+  }
+  return best || foes.find(f => !BANDS[f.band]) || null;
 }
 
 // Куда смотрит нейросеть. Она сжимает картинку в квадрат 320×320, поэтому широкий кадр целиком искажает людей,
@@ -95,11 +100,4 @@ export function isCut(b, v, vw, vh) {
   const e = v.w * 0.015;
   return (v.x > 0 && b.x < v.x + e) || (v.y > 0 && b.y < v.y + e)
     || (v.x + v.w < vw && b.x + b.w > v.x + v.w - e) || (v.y + v.h < vh && b.y + b.h > v.y + v.h - e);
-}
-
-// Где соперник относительно камеры: угол от её оси и примерное расстояние по росту.
-// 0,72 длинной стороны кадра: фокусное расстояние основной камеры айфона, 24–26 мм.
-export function sight(b, vw, vh, zoom = 1) {
-  const f = 0.72 * Math.max(vw, vh) * zoom;
-  return { deg: Math.atan((b.x + b.w / 2 - vw / 2) / f) * 180 / Math.PI, m: Math.max(2, Math.min(150, 1.75 * f / Math.max(1, b.h))) };
 }

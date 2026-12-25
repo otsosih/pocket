@@ -19,8 +19,6 @@ export class Scope {
       const z = this.track.getCapabilities?.().zoom; this.unit = this.track.getSettings().zoom || 1;
       if (z?.max > this.unit) this.max = z.max / this.unit;
     } catch {}
-    // Своего зума нет: просим кадр покрупнее, иначе на 5× останется каша.
-    if (this.max < 2) this.track?.applyConstraints?.({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch(() => {});
   }
   cycle(now) { this.set(STEPS[(STEPS.indexOf(this.target) + 1) % STEPS.length], now); }
   set(k, now) { if (k === this.target) return; this.next = k; this.t0 = now; this.free = Infinity; }

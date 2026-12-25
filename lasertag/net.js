@@ -1,4 +1,4 @@
-// Связь: постоянный код телефона, друзья, кто сейчас в сети и вызовы на дуэль. Про экраны не знает, они в game.js.
+// Связь: постоянный код телефона, друзья и заявки, кто сейчас в сети и вызовы в игру. Про экраны не знает, они в game.js.
 // Всё, что приходит с другого телефона, может быть чем угодно, поэтому проверяем тип и длину.
 const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ", CODE = /^[2-9A-HJKMNP-Z]{7}$/, MAX = 50;   // без 0/O и 1/I/L
 const RU = { А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H", Р: "P", С: "C", Т: "T", У: "Y", Х: "X" };
@@ -20,21 +20,23 @@ export const tell = (c, m) => { try { if (c.open) c.send(m); } catch {} };
 export const refuse = (c, why) => { tell(c, { t: "no", why }); setTimeout(() => c.close(), 600); };   // пауза, чтобы ответ успел уйти
 
 export class Net {
-  constructor(on) {                            // on: nick() — мой ник, change() — перерисуй, knock(conn, code, nick) — ко мне пришли
-    this.on = on; this.state = "wait"; this.tries = 0; this.quiet = false; this.guests = 0;
+  // on: nick() — мой ник, doing() — "menu", "room" или "fight", change() — перерисуй, added(nick) и denied(nick) — ответ на мою заявку,
+  // asked(conn, code, nick) — просятся в друзья, knock(kind, conn, code, nick) — зовут в игру ("invite") или хотят войти ("join")
+  constructor(on) {
+    this.on = on; this.state = "wait"; this.tries = 0; this.quiet = false; this.guests = 0; this.outs = new Map();
     this.code = readCode(read("code")) || random(7); write("code", this.code);
     // С тем же ключом сервер сразу отдаёт код обратно после перезагрузки страницы, а не отвечает «занято».
     this.token = read("token") || random(16); write("token", this.token);
-    this.mates = new Map(); this.asked = new Map(); this.friends = [];
+    this.mates = new Map(); this.friends = [];
     try {
-      for (const f of JSON.parse(read("friends")) || []) { const code = readCode(f?.code); if (code && !this.friend(code) && this.friends.length < MAX) this.friends.push({ code, nick: cleanNick(f.nick) || "Друг" }); }
+      for (const f of JSON.parse(read("friends")) || []) { const code = readCode(f?.code); if (code && !this.friend(code) && this.friends.length < MAX) this.friends.push({ code, nick: cleanNick(f.nick), wait: !!f.wait }); }
     } catch {}
     setInterval(() => this.tick(), 5000);
     addEventListener("visibilitychange", () => {
       if (document.hidden) { this.hid = Date.now(); return; }
       // В фоне Safari рвёт связь, иногда молча. Если дуэли сейчас нет, проще начать с чистого листа.
       this.tries = 0; clearTimeout(this.retry); this.retry = 0;
-      if (!this.quiet && !this.out && !this.guests && (Date.now() - this.hid > 15000 || !this.peer?.open)) this.start(); else if (!this.peer?.open) this.up();
+      if (this.on.doing() === "menu" && !this.outs.size && !this.guests && (Date.now() - this.hid > 15000 || !this.peer?.open)) this.start(); else if (!this.peer?.open) this.up();
     });
     addEventListener("pagehide", () => { const p = this.peer; this.peer = null; p?.destroy(); });
     addEventListener("pageshow", e => { if (e.persisted) this.start(); });
@@ -55,7 +57,7 @@ export class Net {
       if (e.type !== "peer-unavailable") return void (peer.open || this.again());
       const code = codeOf(/duel-\w+/.exec(e.message)?.[0]), m = this.mates.get(code);
       if (m?.dial) { m.dial.close(); m.dial = null; }
-      if (this.out?.code === code) this.out.end("offline");
+      this.outs.get(code)?.end("offline");
     }));
   }
   watch() { clearTimeout(this.slow); const p = this.peer; this.slow = setTimeout(() => { if (this.peer === p && !p.open && !p.destroyed) p.disconnect(); }, 12000); }
@@ -73,92 +75,113 @@ export class Net {
   inbound(c) {
     const code = codeOf(c.peer), kind = c.metadata?.kind, nick = cleanNick(c.metadata?.nick), drop = () => setTimeout(() => c.close());
     if (!code || code === this.code) return drop();
-    if (kind === "presence") {
-      // Друг подтвердил запрос, но его ответ не успел дойти: раз он нас уже записал, записываем и мы.
-      if (this.asked.has(code) && !this.friend(code)) this.add(code, nick || this.asked.get(code));
-      return this.quiet || !this.friend(code) ? drop() : this.mate(c, code);
-    }
-    if (kind !== "duel" || this.guests > 5) return drop();
+    const f = this.friend(code);
+    // Друг принял заявку, но его ответ не успел дойти: раз он нас уже записал, записываем и мы.
+    if (kind === "presence") { if (f?.wait) this.confirm(code, nick); return f ? this.mate(c, code) : drop(); }
+    if (!["friend", "invite", "join"].includes(kind) || this.guests > 9) return void c.on("open", () => refuse(c, "no"));
     this.guests++; let left = () => { left = () => {}; this.guests--; clearTimeout(t); };
     const t = setTimeout(() => { left(); c.close(); }, 15000);
-    c.on("open", () => { clearTimeout(t); if (nick) this.rename(code, nick); this.on.knock(c, code, this.friend(code)?.nick || nick || "Друг"); });
+    c.on("open", () => {
+      clearTimeout(t);
+      if (kind !== "friend") { if (nick) this.rename(code, nick); return this.on.knock(kind, c, code, this.friend(code)?.nick || nick || "Друг"); }
+      if (this.friend(code)) { this.confirm(code, nick); return this.agree(c); }     // попросились друг к другу одновременно
+      this.on.asked(c, code, nick || "Друг");
+    });
     c.on("close", () => left());
   }
 
   // ---------- друзья ----------
   friend(code) { return this.friends.find(f => f.code === code); }
   save() { write("friends", JSON.stringify(this.friends)); this.on.change(); }
-  add(code, nick) {
+  // Заявка лежит в списке и сама уходит, когда оба в сети. Другом человек становится, только когда согласится.
+  request(code, nick = "") {
     if (!code || code === this.code || this.friend(code) || this.friends.length >= MAX) return;
-    this.friends.push({ code, nick: cleanNick(nick) || "Друг" }); this.asked.delete(code); this.save(); this.tick();
+    this.friends.push({ code, nick, wait: true }); this.at(code).next = 0; this.save(); this.tick();
+  }
+  accept(conn, code, nick) {                   // принимаем чужую заявку
+    if (!this.friend(code) && this.friends.length < MAX) this.friends.push({ code, nick, wait: false });
+    this.at(code).next = 0; this.save(); this.agree(conn); this.tick();
+  }
+  agree(conn) { tell(conn, { t: "yes", nick: this.on.nick() }); }
+  confirm(code, nick) {
+    const f = this.friend(code), m = this.at(code); if (!f?.wait) return;
+    f.wait = false; if (nick) f.nick = nick; m.next = 0; this.save(); this.on.added(f.nick || "Друг"); setTimeout(() => this.tick(), 300);
   }
   remove(code) {
-    this.friends = this.friends.filter(f => f.code !== code); this.asked.delete(code);
+    this.friends = this.friends.filter(f => f.code !== code);
     const m = this.mates.get(code); this.mates.delete(code); m?.dial?.close(); if (m) for (const c of [...m.live]) c.close(); this.save();
   }
   rename(code, nick) { const f = this.friend(code); if (f && nick && f.nick !== nick) { f.nick = nick; this.save(); } }
   online(code) { return !!this.mates.get(code)?.live.size; }
+  doing(code) { return this.mates.get(code)?.doing || "menu"; }
 
   // Кто в сети: между двумя открытыми меню висит тихое соединение. Набирают оба, когда только пришли,
   // а потом раз в 10 секунд один, у кого код меньше, иначе телефоны звонили бы друг другу наперебой.
-  at(code) { if (!this.mates.has(code)) this.mates.set(code, { live: new Set(), dial: null, next: 0 }); return this.mates.get(code); }
+  at(code) { if (!this.mates.has(code)) this.mates.set(code, { live: new Set(), dial: null, next: 0, doing: "menu" }); return this.mates.get(code); }
   greet() { for (const m of this.mates.values()) m.next = 0; this.tick(); }
   tick() {
-    if (this.quiet || document.hidden || !this.peer?.open) return;
+    if (document.hidden) return;
     const now = Date.now(); let n = 0;
-    for (const { code } of [...this.friends].sort((a, b) => this.at(a.code).next - this.at(b.code).next)) {
+    for (const { code } of this.friends) for (const c of [...this.at(code).live]) if (now - c.seen > 22000) c.close(); else this.hi(c);
+    if (this.quiet || !this.peer?.open) return;                 // в бою никого не набираем: каждый звонок отнимает процессор
+    for (const { code, wait } of [...this.friends].sort((a, b) => this.at(a.code).next - this.at(b.code).next)) {
       const m = this.at(code);
-      for (const c of [...m.live]) if (now - c.seen > 22000) c.close(); else this.hi(c);
       if (m.live.size || now < m.next || ++n > 3) continue;     // не больше трёх звонков за раз
-      m.next = now + (this.code < code ? 10000 : 60000); m.dial?.close();
-      m.dial = this.peer.connect(idOf(code), { reliable: true, metadata: { kind: "presence", nick: this.on.nick() } });
-      if (m.dial) this.mate(m.dial, code);
+      m.next = now + (wait ? 12000 : this.code < code ? 10000 : 60000);
+      if (wait && m.dial?.open) continue;                       // заявка у друга на экране, ждём ответа
+      m.dial?.close(); m.dial = this.peer.connect(idOf(code), { reliable: true, metadata: { kind: wait ? "friend" : "presence", nick: this.on.nick() } });
+      if (m.dial) wait ? this.plead(m.dial, code) : this.mate(m.dial, code);
     }
   }
-  hi(c) { tell(c, { t: "hi", nick: this.on.nick() }); }
+  plead(c, code) {
+    const m = this.at(code), done = () => { if (m.dial === c) m.dial = null; setTimeout(() => c.close(), 300); };
+    c.on("data", d => {
+      if (d?.t === "yes") { this.confirm(code, cleanNick(d.nick)); done(); }
+      else if (d?.t === "no" && d.why === "no") { const f = this.friend(code); if (f?.wait) { this.remove(code); this.on.denied(f.nick || "Друг"); } done(); }
+    });
+    c.on("close", () => { if (m.dial === c) m.dial = null; });
+  }
+  hi(c) { tell(c, { t: "hi", nick: this.on.nick(), doing: this.on.doing() }); }
+  hello() { for (const m of this.mates.values()) for (const c of m.live) this.hi(c); }   // сразу сообщить друзьям, чем занят
   mate(c, code) {
     const m = this.at(code);
     c.on("open", () => {
       if (m.dial === c) m.dial = null;
-      if (this.quiet || this.mates.get(code) !== m) return c.close();
+      if (this.mates.get(code) !== m) return c.close();
       c.seen = Date.now(); m.live.add(c); this.hi(c);
       if (this.code < code) for (const o of [...m.live]) if (o !== c) o.close();   // дозвонились оба сразу: хватит одного
       this.on.change();
     });
     c.on("data", d => {
       c.seen = Date.now();
-      if (d?.t === "hi") this.rename(code, cleanNick(d.nick));
-      else if (d?.t === "bye") { m.next = Date.now() + 60000; c.close(); }         // ушёл в бой, сам объявится
+      if (d?.t !== "hi") return;
+      this.rename(code, cleanNick(d.nick)); const was = m.doing; m.doing = ["room", "fight"].includes(d.doing) ? d.doing : "menu"; if (was !== m.doing) this.on.change();
     });
     c.on("close", () => { if (m.live.delete(c)) this.on.change(); });
   }
-  rest(on) {                                   // во время дуэли друзей не беспокоим и сами не отвлекаемся
-    if (this.quiet === on) return; this.quiet = on;
-    if (!on) return this.greet();
-    for (const m of this.mates.values()) { m.dial?.close(); m.dial = null; for (const c of m.live) { tell(c, { t: "bye" }); setTimeout(() => c.close(), 400); } }
-  }
+  rest(on) { this.quiet = on; this.hello(); if (!on) this.greet(); }
 
   // ---------- вызов ----------
-  // Ждёт, пока на том конце согласятся: { conn } или { why }. ring() срабатывает, когда вызов дошёл.
-  call(code, ring) {
-    this.hang();
+  // Ждёт, пока на том конце согласятся: { conn } или { why }. ring() срабатывает, когда вызов дошёл. Звать можно сразу многих.
+  call(code, kind, ring = () => {}) {
+    this.outs.get(code)?.end("cancel");
     return new Promise(done => {
-      const conn = this.peer?.open && this.peer.connect(idOf(code), { reliable: true, metadata: { kind: "duel", nick: this.on.nick() } });
+      const conn = this.peer?.open && this.peer.connect(idOf(code), { reliable: true, metadata: { kind, nick: this.on.nick() } });
       if (!conn) return done({ why: "broker" });
       let t; const wait = (ms, why) => { clearTimeout(t); t = setTimeout(() => out.end(why), ms); };
       const hear = m => {
         if (m?.t === "yes") out.end(); else if (m?.t === "soon") wait(60000, "silent");
-        else if (m?.t === "no") out.end(["busy", "menu", "silent"].includes(m.why) ? m.why : "no");
+        else if (m?.t === "no") out.end(["busy", "menu", "silent", "full"].includes(m.why) ? m.why : "no");
       };
       const gone = () => out.end("gone");
-      const out = this.out = { code, end: why => {
-        if (this.out !== out) return; this.out = null; clearTimeout(t); conn.off("data", hear); conn.off("close", gone);
+      const out = { end: why => {
+        if (this.outs.get(code) !== out) return; this.outs.delete(code); clearTimeout(t); conn.off("data", hear); conn.off("close", gone);
         if (why) conn.close(); done(why ? { why } : { conn });
       } };
-      wait(12000, "deaf");
-      conn.on("open", () => { if (this.out === out) { wait(60000, "silent"); ring(); } });
+      this.outs.set(code, out); wait(12000, "deaf");
+      conn.on("open", () => { if (this.outs.get(code) === out) { wait(60000, "silent"); ring(); } });
       conn.on("data", hear); conn.on("close", gone); conn.on("error", () => conn.open || out.end("deaf"));
     });
   }
-  hang() { this.out?.end("cancel"); }
+  hang() { for (const o of [...this.outs.values()]) o.end("cancel"); }
 }
