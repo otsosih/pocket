@@ -3,12 +3,13 @@
 import { Fighter, HP, WIN, CLIP, RELOAD_MS, FIRE_MS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, BANDS, BAND_MIN, bandShare, metres } from "./rules.js";
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
+import { Fx, FILTERS } from "./fx.js";
 
 const VISION = "./vendor/tasks-vision/", MODEL = "./vendor/efficientdet_lite0.tflite";
 const $ = id => document.getElementById(id);
 const panels = ["start", "loading", "wait", "over"];
 const show = name => { for (const p of panels) $(p).hidden = p !== name; };
-const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun();
+const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam);
 const RED = "#ff4b3e", GREEN = "#7dff9b";
 
 const G = {
@@ -269,10 +270,10 @@ function fit() {
 addEventListener("resize", fit);
 
 function loop() {
-  if (G.phase !== "count" && G.phase !== "fight") return ctx.clearRect(0, 0, innerWidth, innerHeight);
+  if (G.phase !== "count" && G.phase !== "fight") { fx.hide(); return ctx.clearRect(0, 0, innerWidth, innerHeight); }
   raf = requestAnimationFrame(loop);
   const now = performance.now(), W = innerWidth, H = innerHeight;
-  detect(now);
+  fx.draw(W, H, now); detect(now);
   if (G.me.tick(now)) {
     document.body.classList.remove("dead"); gun.up = true; gun.reset(); G.clip = CLIP; G.reloadUntil = 0;
     banner("Снова в бою", ""); sendState(); hud();
@@ -370,11 +371,18 @@ const hold = (el, down, up) => {
 hold($("fire"), () => { G.trigger = true; fire(performance.now()); }, () => { G.trigger = false; });
 hold($("reload"), reload);
 $("exit").onclick = $("leave").onclick = $("cancel").onclick = () => { location.href = location.pathname + location.search; };
+let lookT;
+$("look").onclick = () => {                    // фильтр у каждого свой, телефон его запоминает
+  const keys = Object.keys(FILTERS), k = keys[(keys.indexOf(fx.mode) + 1) % keys.length]; fx.set(k);
+  try { localStorage.setItem("look", k); } catch {}
+  $("lookName").textContent = FILTERS[fx.mode]; clearTimeout(lookT); lookT = setTimeout(() => { $("lookName").textContent = ""; }, 1500);
+};
 $("again").onclick = () => { unlock(); $("again").disabled = true; $("overHint").textContent = `Ждём, когда ${G.foe.nick} нажмёт «Реванш»`; ready(); };
 for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.preventDefault());
 
-if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun };   // только для проверок
-try { $("nick").value = localStorage.getItem("nick") || ""; } catch {}
+if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx };   // только для проверок
+let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); } catch {}
+fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "pubg");
 paintBands();
 const room = new URLSearchParams(location.hash.slice(1)).get("j");
 if (room) { $("lead").textContent = "Друг вызвал тебя на дуэль."; $("go").textContent = "Принять вызов"; }
