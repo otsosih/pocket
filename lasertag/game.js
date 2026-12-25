@@ -1,24 +1,31 @@
-// Дуэль через камеру: два телефона, распознавание человека в кадре и пистолет от первого лица.
-// Правила: rules.js (покрыты тестами), пистолет: gun.js, звук: sound.js.
-import { Fighter, HP, WIN, CLIP, RELOAD_MS, FIRE_MS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, BANDS, BAND_MIN, bandShare, metres } from "./rules.js";
+// Дуэль через камеру: два телефона, распознавание человека в кадре и оружие от первого лица.
+// Правила: rules.js (покрыты тестами), оружие: gun.js, оптика: scope.js, подсветка: glow.js, карта: map.js, звук: sound.js.
+import { Fighter, HP, WIN, WEAPONS, SHIELD_MS, zoneAt, coverMap, lookAt, isCut, sight, BANDS, BAND_MIN, bandShare } from "./rules.js";
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
 import { Fx, FILTERS } from "./fx.js";
+import { Scope } from "./scope.js";
+import { Glow } from "./glow.js";
+import { MiniMap } from "./map.js";
 
 const VISION = "./vendor/tasks-vision/", MODEL = "./vendor/efficientdet_lite0.tflite";
 const $ = id => document.getElementById(id);
 const panels = ["start", "loading", "wait", "over"];
 const show = name => { for (const p of panels) $(p).hidden = p !== name; };
-const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam);
-const RED = "#ff4b3e", GREEN = "#7dff9b";
+const cam = $("cam"), view = $("view"), ctx = view.getContext("2d"), gun = new Gun(), fx = new Fx($("fx"), cam), glow = new Glow(), map = new MiniMap($("map"));
+const RED = "#ff4b3e", GREEN = "#7dff9b", CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 } };
+// Кратность сменилась: старые рамки уже не на своих местах, начинаем искать заново.
+const scope = new Scope(cam, CAMERA, () => {
+  G.tracks = []; glow.reset(); gun.scoped = scope.on; cam.style.transform = scope.css > 1.001 ? `scale(${scope.css})` : ""; hud();
+});
+const weapon = () => WEAPONS[G.gun], freshClips = () => Object.fromEntries(Object.entries(WEAPONS).map(([k, w]) => [k, w.clip]));
 
 const G = {
   phase: "menu",                   // menu → count → fight → over
   nick: "", band: "none", foe: { nick: "Соперник", band: "none", hp: HP, shieldUntil: 0 },
-  me: new Fighter(), kills: 0, streak: 0, clip: CLIP, reloadUntil: 0, nextShot: 0, trigger: false,
+  me: new Fighter(), kills: 0, streak: 0, gun: "pistol", clips: {}, zone: "", reloadUntil: 0, nextShot: 0, trigger: false,
   conn: null, peer: null, ready: false, foeReady: false,
   detector: null, detectAt: 0, tracks: [],
-  pos: null, foePos: null, geo: null, geoDenied: false,
   marks: [], hitAt: -1e9, hitKind: "", spread: 0, foeShotAt: -1e9,
 };
 
@@ -41,9 +48,9 @@ function fail(msg) {
 async function startCamera() {
   if (cam.srcObject) return;
   cam.srcObject = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+    video: { facingMode: { ideal: "environment" }, ...CAMERA }, audio: false,
   });
-  await cam.play();
+  await cam.play(); scope.attach();
 }
 function stopCamera() { cam.srcObject?.getTracks().forEach(t => t.stop()); cam.srcObject = null; }
 
@@ -60,7 +67,7 @@ async function loadDetector() {
   G.detector = await v.ObjectDetector.createFromOptions(files, {
     baseOptions: { modelAssetBuffer: buf }, runningMode: "VIDEO", scoreThreshold: 0.42, maxResults: 6, categoryAllowlist: ["person"],
   });
-  bar("model", 1);
+  bar("model", 0.85); await glow.load(v, files); bar("model", 1);
 }
 
 let awake;
@@ -85,15 +92,16 @@ function isFoe(b) {                            // на человеке та о�
 const look = document.createElement("canvas"); look.width = look.height = 320;
 const lctx = look.getContext("2d"); let step = 0, every = 50;
 function detect(now) {                         // до 20 раз в секунду, на медленном телефоне реже
-  const W = cam.videoWidth, H = cam.videoHeight;
-  if (cam.readyState < 2 || !W || now - G.detectAt < every) return;
+  // В прицеле видно только середину кадра: её и считаем всем кадром, края не ищем.
+  const vw = cam.videoWidth, vh = cam.videoHeight, W = vw / scope.css, H = vh / scope.css, ox = (vw - W) / 2, oy = (vh - H) / 2;
+  if (cam.readyState < 2 || !vw || now - G.detectAt < every || scope.dark(now) > 0.5) return;
   G.detectAt = now; const v = lookAt(W, H, step++), t0 = performance.now(); let found;
-  try { lctx.drawImage(cam, v.x, v.y, v.w, v.h, 0, 0, 320, 320); found = G.detector.detectForVideo(look, now).detections; } catch { return; }
+  try { lctx.drawImage(cam, ox + v.x, oy + v.y, v.w, v.h, 0, 0, 320, 320); found = G.detector.detectForVideo(look, now).detections; } catch { return; }
   every = Math.min(140, Math.max(50, (performance.now() - t0) * 2));
-  const kx = v.w / 320, ky = v.h / 320;
+  const kx = v.w / 320, ky = v.h / 320, inner = b => ({ x: b.x - ox, y: b.y - oy, w: b.w, h: b.h });
   for (const { boundingBox: q } of found) {
-    const b = { x: v.x + q.originX * kx, y: v.y + q.originY * ky, w: q.width * kx, h: q.height * ky };
-    if (isCut(b, v, W, H)) continue;
+    const b = { x: ox + v.x + q.originX * kx, y: oy + v.y + q.originY * ky, w: q.width * kx, h: q.height * ky };
+    if (isCut(inner(b), v, W, H)) continue;
     // Та же фигура, что и в прошлый раз? Тогда рамка едет плавно, а не прыгает.
     const old = G.tracks.find(t => t.at !== now && Math.hypot(t.x + t.w / 2 - b.x - b.w / 2, t.y + t.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(t.w, b.w));
     const t = old || { ...b, seenFoe: -1e9 };
@@ -101,17 +109,21 @@ function detect(now) {                         // до 20 раз в секунд
     t.at = now; t.miss = 0; if (isFoe(b)) t.seenFoe = now;
   }
   // Был целиком в этой области и достаточно крупный, но не нашёлся: два таких промаха, и рамку убираем.
-  for (const t of G.tracks) if (t.at !== now && !isCut(t, v, W, H) && t.h > v.h * 0.15) t.miss++;
+  for (const t of G.tracks) if (t.at !== now && !isCut(inner(t), v, W, H) && t.h > v.h * 0.15) t.miss++;
   G.tracks = G.tracks.filter(t => t.miss < 2 && now - t.at < 600);
 }
-// Рамки соперника на экране. Одежда может на миг выпасть из кадра, поэтому помним её 0,6 с.
-function targets(now) {
-  const map = coverMap(cam.videoWidth || innerWidth, cam.videoHeight || innerHeight, innerWidth, innerHeight);
-  const list = G.tracks.filter(t => now - t.seenFoe < 600).map(map);
-  if (G.foe.band !== "none" || list.length < 2) return list;
-  // Без яркой одежды соперника не отличить, поэтому целью считаем того, кто ближе к прицелу.
-  const far = b => Math.hypot(b.x + b.w / 2 - innerWidth / 2, (b.y + b.h / 2 - innerHeight / 2) / 2);
-  return [list.reduce((a, b) => far(b) < far(a) ? b : a)];
+// Соперник в кадре. Одежда может на миг выпасть из кадра, поэтому помним её 0,6 с.
+// Подходящих несколько (без яркой одежды это и прохожие)? Берём того, кто ближе к прицелу.
+function foe(now) {
+  const far = t => Math.hypot(t.x + t.w / 2 - cam.videoWidth / 2, (t.y + t.h / 2 - cam.videoHeight / 2) / 2);
+  return G.tracks.filter(t => now - t.seenFoe < 600).reduce((a, b) => a && far(a) <= far(b) ? a : b, null);
+}
+const toScreen = () => coverMap(cam.videoWidth || innerWidth, cam.videoHeight || innerHeight, innerWidth, innerHeight, scope.css);
+// Куда попадёт выстрел со сдвигом dx, dy от прицела (пиксели экрана). Сначала спрашиваем силуэт, без него рамку.
+function zone(t, dx = 0, dy = 0) {
+  const s = toScreen()({ x: 0, y: 0, w: 1, h: 1 }).w, x = cam.videoWidth / 2 + dx / s, y = cam.videoHeight / 2 + dy / s;
+  const z = glow.hit(x, y, t, (scope.on ? 3 : 10) / s);
+  return z === undefined ? zoneAt(t, x, y) : z;
 }
 
 // ---------- связь ----------
@@ -124,7 +136,7 @@ async function prepare() {                     // общее начало для
   try { localStorage.setItem("nick", $("nick").value.trim()); } catch {}
   $("err").hidden = true; unlock(); keepAwake();
   if (!window.Peer) { fail("Нет связи. Проверь интернет и обнови страницу."); return false; }
-  if ($("gps").checked) startGeo();
+  G.map = $("gps").checked; if (G.map) map.start();            // айфон спрашивает про компас только из нажатия
   try { await startCamera(); } catch { fail("Нет доступа к камере. Разреши её: Настройки → Приложения → Safari → Камера."); return false; }
   loadAssets().catch(() => {});
   G.peer?.destroy(); G.conn = null;
@@ -156,8 +168,8 @@ async function join(id) {
 function bind(conn) {
   G.conn = conn;
   conn.on("open", async () => {
-    send({ t: "hello", nick: G.nick, band: G.band }); if (G.pos) send({ t: "pos", ...G.pos });
-    show("loading"); $("loadText").textContent = "Заряжаем пистолет";
+    send({ t: "hello", nick: G.nick, band: G.band });
+    show("loading"); $("loadText").textContent = "Заряжаем оружие";
     try { await loadAssets(); } catch { conn.close(); return fail("Игра не загрузилась. Проверь интернет и обнови страницу."); }
     if (!conn.open) return fail("Друг вышел, пока игра грузилась. Начните заново.");
     $("loadText").textContent = "Готово. Ждём, пока загрузится друг"; ready();
@@ -177,10 +189,10 @@ function onData(m) {
   } else if (m.t === "ready") {
     G.foeReady = true; tryStart();
     if (G.phase === "over" && !G.ready) $("overHint").textContent = `${G.foe.nick} хочет ещё раз`;
-  } else if (m.t === "shot") { if (G.phase === "fight") { G.foeShotAt = now; play("far"); } }
+  } else if (m.t === "shot") { if (G.phase === "fight") { G.foeShotAt = now; play(m.gun === "sniper" ? "farS" : "far"); } }
   else if (m.t === "hit") {                    // соперник заявляет попадание в меня, урон считаю я сам
     if (G.phase !== "fight") return;
-    const r = G.me.takeHit(m.zone, now); if (r !== "miss") hurt(r === "kill");
+    const r = G.me.takeHit(m.zone, now, m.gun); if (r !== "miss") hurt(r === "kill");
     sendState();
     if (G.me.deaths >= WIN) endGame("Поражение", "lose");
   } else if (m.t === "st") {
@@ -189,19 +201,10 @@ function onData(m) {
     if ((+m.deaths || 0) > G.kills) {
       G.kills = +m.deaths; G.streak++; hitMark("kill", dmg, now);
       banner(G.streak > 1 ? `${G.streak} подряд!` : "Готов!", `${G.foe.nick} вернётся через 5 с`);
-    } else if (dmg > 0) hitMark(dmg >= 50 ? "head" : "hit", dmg, now);
+    } else if (dmg > 0) hitMark(G.zone === "head" ? "head" : "hit", dmg, now);
     else if (dmg < 0) G.foe.shieldUntil = now + SHIELD_MS;      // ожил, две секунды неуязвим
     hud(); if (G.kills >= WIN) endGame("Победа", "win");
-  } else if (m.t === "pos" && Number.isFinite(m.lat) && Number.isFinite(m.lon)) { G.foePos = { lat: m.lat, lon: m.lon, acc: +m.acc || 0 }; hud(); }
-}
-
-let sentPos = 0;
-function startGeo() {
-  if (G.geo != null || !navigator.geolocation) return;
-  G.geo = navigator.geolocation.watchPosition(p => {
-    G.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
-    if (Date.now() - sentPos > 1500) { sentPos = Date.now(); send({ t: "pos", ...G.pos }); hud(); }
-  }, e => { if (e.code === 1) { G.geoDenied = true; hud(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
 }
 
 // ---------- раунд ----------
@@ -209,8 +212,8 @@ function ready() { G.ready = true; send({ t: "ready" }); tryStart(); }
 function tryStart() {
   if (!G.ready || !G.foeReady) return;
   G.ready = G.foeReady = false; G.phase = "count";
-  G.me.reset(performance.now()); G.kills = G.streak = 0; G.clip = CLIP; G.reloadUntil = 0; G.trigger = false;
-  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = [];
+  G.me.reset(performance.now()); G.kills = G.streak = 0; G.clips = freshClips(); G.reloadUntil = 0; G.trigger = false;
+  G.foe.hp = HP; G.foe.shieldUntil = 0; G.tracks = []; G.marks = []; map.clear(); glow.reset(); scope.off(performance.now());
   document.body.classList.remove("dead", "low"); gun.reset(); gun.up = true; gun.raise = 0;
   show(null); $("hud").hidden = false; fit(); hud(); cancelAnimationFrame(raf); loop();
   let n = 3;
@@ -221,7 +224,7 @@ function tryStart() {
   })();
 }
 function endGame(title, snd) {
-  G.phase = "over"; G.ready = false; gun.up = false; document.body.classList.remove("dead", "low");
+  G.phase = "over"; G.ready = false; gun.up = false; scope.off(performance.now()); document.body.classList.remove("dead", "low");
   $("hud").hidden = true; if (snd) play(snd);
   $("over").dataset.r = snd; $("overText").textContent = title;
   $("overMe").textContent = G.kills; $("overFoe").textContent = G.me.deaths; $("overFoeNick").textContent = G.foe.nick;
@@ -231,29 +234,34 @@ function endGame(title, snd) {
 
 // ---------- стрельба ----------
 function fire(now) {
-  if (G.phase !== "fight" || !G.me.alive || now < G.nextShot || G.reloadUntil) return;
-  if (!G.clip) { play("empty"); return reload(); }
-  G.nextShot = now + FIRE_MS; G.clip--; G.spread = 1; gun.empty = !G.clip;
-  gun.fire(now, innerWidth, innerHeight); play("shot"); send({ t: "shot" }); hud();
-  for (const b of targets(now)) {
-    const zone = zoneAt(b, innerWidth / 2, innerHeight / 2);
-    if (zone) return send({ t: "hit", zone });          // урон и отметку покажет ответ соперника
-  }
+  const w = weapon(), sniper = G.gun === "sniper";
+  if (G.phase !== "fight" || !G.me.alive || now < G.nextShot || G.reloadUntil || scope.dark(now) > 0.6) return;
+  if (!G.clips[G.gun]) { play("empty"); return reload(); }
+  G.nextShot = now + w.fireMs; G.clips[G.gun]--; G.spread = 1; gun.empty = !G.clips[G.gun]; scope.kick = 1;
+  gun.fire(now, innerWidth, innerHeight); play(sniper ? "shotS" : "shot"); if (sniper) play("bolt"); send({ t: "shot", gun: G.gun }); hud();
+  const t = foe(now), off = scope.on ? 0 : w.hip * Math.min(innerWidth, innerHeight) * Math.sqrt(Math.random()), a = Math.random() * 7;
+  G.zone = t && zone(t, Math.cos(a) * off, Math.sin(a) * off);
+  if (G.zone) send({ t: "hit", zone: G.zone, gun: G.gun });    // урон и отметку покажет ответ соперника
 }
 // Конец перезарядки проверяем в кадре, а не таймером: таймер опаздывает, и зажатый «Огонь» запускал её заново.
 function loaded(now) {
   if (!G.reloadUntil || now < G.reloadUntil) return;
-  G.clip = CLIP; G.reloadUntil = 0; gun.empty = false; hud();
+  G.clips[G.gun] = weapon().clip; G.reloadUntil = 0; gun.empty = false; hud();
 }
 function reload() {
-  const now = performance.now();
-  if (G.phase !== "fight" || !G.me.alive || G.clip === CLIP || G.reloadUntil) return;
-  G.reloadUntil = now + RELOAD_MS; gun.reload(now, RELOAD_MS); play("reload"); hud();
+  const now = performance.now(), ms = weapon().reloadMs;
+  if (G.phase !== "fight" || !G.me.alive || G.clips[G.gun] === weapon().clip || G.reloadUntil) return;
+  scope.off(now); G.reloadUntil = now + ms; gun.reload(now, ms); play(G.gun === "sniper" ? "reloadS" : "reload"); hud();
+}
+function swap() {
+  if (G.phase !== "fight" || !G.me.alive) return;
+  const now = performance.now(); scope.off(now); G.gun = G.gun === "pistol" ? "sniper" : "pistol";
+  gun.use(G.gun); gun.empty = !G.clips[G.gun]; G.reloadUntil = 0; G.nextShot = now + 450; play("swap"); hud();
 }
 function hurt(dead) {
   play(dead ? "dead" : "hurt"); G.streak = 0;
   const el = $("hurt"); el.style.transition = "none"; el.style.opacity = 1; el.offsetWidth; el.style.transition = ""; el.style.opacity = 0;
-  if (dead) { gun.up = false; G.trigger = false; }
+  if (dead) { gun.up = false; G.trigger = false; G.reloadUntil = 0; scope.off(performance.now()); }
   document.body.classList.toggle("dead", dead); hud();
 }
 function hitMark(kind, dmg, now) {
@@ -273,9 +281,9 @@ function loop() {
   if (G.phase !== "count" && G.phase !== "fight") { fx.hide(); return ctx.clearRect(0, 0, innerWidth, innerHeight); }
   raf = requestAnimationFrame(loop);
   const now = performance.now(), W = innerWidth, H = innerHeight;
-  fx.draw(W, H, now); detect(now);
+  scope.tick(now); fx.draw(W, H, now, scope.css); detect(now);
   if (G.me.tick(now)) {
-    document.body.classList.remove("dead"); gun.up = true; gun.reset(); G.clip = CLIP; G.reloadUntil = 0;
+    document.body.classList.remove("dead"); gun.up = true; gun.reset(); G.clips = freshClips(); G.reloadUntil = 0;
     banner("Снова в бою", ""); sendState(); hud();
   } else if (!G.me.alive) {
     const s = Math.ceil((G.me.deadUntil - now) / 1000); if (s !== back) { back = s; banner(String(s), `${G.foe.nick} тебя достал`, 1100); }
@@ -283,29 +291,30 @@ function loop() {
   loaded(now); if (G.trigger) fire(now);
 
   ctx.clearRect(0, 0, W, H);
-  const list = targets(now), aim = list.some(b => zoneAt(b, W / 2, H / 2));
-  for (const b of list) target(b, now);
-  gun.draw(ctx, W, H, now);
-  if (G.me.alive) crosshair(W / 2, H / 2, aim && G.foe.hp > 0, now);
-  marks(W / 2, H / 2, now);
+  const t = foe(now), to = toScreen(), aim = !!t && G.foe.hp > 0 && !!zone(t), hot = aim ? RED : GREEN;
+  if (t) {
+    const c = G.foe.hp <= 0 ? "#b9b4ad" : now < G.foe.shieldUntil ? "#8fd0ff" : RED;
+    glow.update(cam, t, now); glow.draw(ctx, t, to, now, c, aim ? 1 : 0.65); target(to(t), now, c);
+    if (G.map && G.foe.hp > 0 && now - t.at < 150) { const s = sight(t, cam.videoWidth, cam.videoHeight, scope.native); map.seen(s.deg, s.m, now); }
+  } else glow.update(cam, null, now);
+  gun.draw(ctx, W, H, now); scope.draw(ctx, W, H, now, hot);
+  if (G.me.alive && !scope.on && !scope.next) crosshair(W / 2, H / 2, aim, now);
+  hitCross(W / 2, H / 2, now); marks(W / 2, H / 2, now);
+  if (G.map) { map.draw(now); if (map.status !== $("mapNote").textContent) $("mapNote").textContent = map.status; }
 }
 
-function target(b, now) {
-  const dead = G.foe.hp <= 0, shield = now < G.foe.shieldUntil, c = dead ? "#b9b4ad" : shield ? "#8fd0ff" : RED;
-  const l = Math.min(b.w, b.h) * 0.2, x2 = b.x + b.w, y2 = b.y + b.h;
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  ctx.beginPath();
-  for (const [x, y, sx, sy] of [[b.x, b.y, 1, 1], [x2, b.y, -1, 1], [b.x, y2, 1, -1], [x2, y2, -1, -1]]) { ctx.moveTo(x, y + l * sy); ctx.lineTo(x, y); ctx.lineTo(x + l * sx, y); }
-  ctx.strokeStyle = "#0008"; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.stroke();
-  // Табличка с ником. Не даём ей уехать за край экрана.
-  ctx.font = "700 16px Tektur, system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  const text = dead ? `${G.foe.nick} выбыл` : shield ? `${G.foe.nick} под щитом` : G.foe.nick, w = Math.max(84, ctx.measureText(text).width + 22);
-  const x = Math.max(w / 2 + 6, Math.min(innerWidth - w / 2 - 6, b.x + b.w / 2)), y = Math.max(124, b.y - 12);
-  ctx.fillStyle = "#120f0dcc"; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 36, w, 36, 6); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.fillText(text, x, y - 17);
-  const s = (w - 16 - 9) / 4;
-  for (let i = 0; i < 4; i++) { ctx.fillStyle = G.foe.hp > i * 25 ? c : "#ffffff2e"; ctx.fillRect(x - w / 2 + 8 + i * (s + 3), y - 10, s, 5); }
-  // Соперник выстрелил: вспышка у него и трассер мимо нас.
+// Ник и здоровье над головой. Без плашек и рамок: самого человека подсвечивает glow.js.
+function target(b, now, c) {
+  if (b.y < 92) return drawFoeShot(b, now);     // над головой нет места, а ник и здоровье есть на табло
+  const dead = G.foe.hp <= 0, shield = now < G.foe.shieldUntil, text = dead ? `${G.foe.nick} выбыл` : shield ? `${G.foe.nick} под щитом` : G.foe.nick;
+  ctx.font = "700 15px Tektur, system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
+  const w = Math.max(56, ctx.measureText(text).width), x = Math.max(w / 2 + 10, Math.min(innerWidth - w / 2 - 10, b.x + b.w / 2)), y = b.y - 14;
+  ctx.strokeStyle = "#000a"; ctx.lineWidth = 4; ctx.strokeText(text, x, y); ctx.fillStyle = "#fff"; ctx.fillText(text, x, y);
+  if (!dead) { ctx.fillStyle = "#0008"; ctx.fillRect(x - 29, y + 5, 58, 6); ctx.fillStyle = c; ctx.fillRect(x - 28, y + 6, 56 * G.foe.hp / HP, 4); }
+  drawFoeShot(b, now);
+}
+// Соперник выстрелил: вспышка у него и трассер мимо нас.
+function drawFoeShot(b, now) {
   const k = 1 - (now - G.foeShotAt) / 160;
   if (k > 0) {
     const fx = b.x + b.w / 2, fy = b.y + b.h * 0.36, r = 18 + b.w * 0.35 * k;
@@ -326,13 +335,13 @@ function crosshair(x, y, on, now) {
     ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, w * 1.1, 0, 7); ctx.fill();
   };
   ctx.lineCap = "round"; draw(5, "#000a"); draw(2.6, on ? RED : GREEN);
-  const k = 1 - (now - G.hitAt) / 260;
-  if (k > 0) {                                 // крестик: попал
-    const a = 9 + (1 - k) * 5, b = a + (G.hitKind === "hit" ? 9 : 14);
-    ctx.beginPath(); for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(x + a * sx, y + a * sy); ctx.lineTo(x + b * sx, y + b * sy); }
-    ctx.globalAlpha = k; ctx.strokeStyle = "#000a"; ctx.lineWidth = 7; ctx.stroke();
-    ctx.strokeStyle = { hit: "#fff", head: "#ffd23f", kill: RED }[G.hitKind]; ctx.lineWidth = 4; ctx.stroke(); ctx.globalAlpha = 1;
-  }
+}
+function hitCross(x, y, now) {                 // крестик: попал
+  const k = 1 - (now - G.hitAt) / 260; if (k <= 0) return;
+  const a = 9 + (1 - k) * 5, b = a + (G.hitKind === "hit" ? 9 : 14);
+  ctx.lineCap = "round"; ctx.beginPath(); for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(x + a * sx, y + a * sy); ctx.lineTo(x + b * sx, y + b * sy); }
+  ctx.globalAlpha = k; ctx.strokeStyle = "#000a"; ctx.lineWidth = 7; ctx.stroke();
+  ctx.strokeStyle = { hit: "#fff", head: "#ffd23f", kill: RED }[G.hitKind]; ctx.lineWidth = 4; ctx.stroke(); ctx.globalAlpha = 1;
 }
 function marks(x, y, now) {
   G.marks = G.marks.filter(m => now - m.at < 800);
@@ -351,11 +360,10 @@ function hud() {
   $("meNick").textContent = G.nick; $("foeNick").textContent = G.foe.nick; $("meScore").textContent = G.kills; $("foeScore").textContent = G.me.deaths;
   cells($("meHp"), G.me.hp); cells($("foeHp"), G.foe.hp);
   document.body.classList.toggle("low", G.me.hp > 0 && G.me.hp <= 25);
-  $("ammo").textContent = G.reloadUntil ? "…" : G.clip; $("reload").classList.toggle("warn", G.clip <= 3 && !G.reloadUntil);
-  let d = "";
-  if (G.pos && G.foePos) d = `до соперника ≈ ${Math.round(metres(G.pos, G.foePos))} м, ±${Math.round(Math.hypot(G.pos.acc, G.foePos.acc))}`;
-  else if (G.geoDenied) d = "GPS запрещён в настройках";
-  $("dist").textContent = d;
+  const n = G.clips[G.gun], sniper = G.gun === "sniper", z = scope.target;
+  $("ammo").textContent = G.reloadUntil ? "…" : n; $("reload").classList.toggle("warn", n <= weapon().clip / 4 && !G.reloadUntil);
+  $("swap").dataset.gun = G.gun; $("zoom").hidden = !sniper; $("zoom").textContent = z > 1 ? z + "×" : "Прицел"; $("zoom").classList.toggle("set", z > 1);
+  document.body.classList.toggle("scoped", scope.on); $("mapBox").hidden = !G.map;
 }
 let bannerT;
 function banner(big, small, ms = 1300) {
@@ -370,6 +378,8 @@ const hold = (el, down, up) => {
 };
 hold($("fire"), () => { G.trigger = true; fire(performance.now()); }, () => { G.trigger = false; });
 hold($("reload"), reload);
+hold($("swap"), swap);
+hold($("zoom"), () => { if (G.phase === "fight" && G.me.alive && !G.reloadUntil) { play("scope"); scope.cycle(performance.now()); hud(); } });
 $("exit").onclick = $("leave").onclick = $("cancel").onclick = () => { location.href = location.pathname + location.search; };
 let lookT;
 $("look").onclick = () => {                    // фильтр у каждого свой, телефон его запоминает
@@ -380,7 +390,7 @@ $("look").onclick = () => {                    // фильтр у каждого
 $("again").onclick = () => { unlock(); $("again").disabled = true; $("overHint").textContent = `Ждём, когда ${G.foe.nick} нажмёт «Реванш»`; ready(); };
 for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.preventDefault());
 
-if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx };   // только для проверок
+if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, scope, glow, map, foe, zone };   // только для проверок
 let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); } catch {}
 fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "pubg");
 paintBands();

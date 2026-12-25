@@ -61,16 +61,16 @@ export class Fx {
   // Если шейдер недоступен, остаётся обычное видео.
   set(mode) { this.mode = mode; if (mode !== "off" && !this.gl) this.init(); this.c.hidden = true; }
   hide() { this.c.hidden = true; }
-  draw(W, H, now) {
+  draw(W, H, now, zoom = 1) {
     const { gl, v, c } = this, vw = v.videoWidth, vh = v.videoHeight;
     if (this.mode === "off" || !gl || !vw || v.readyState < 2) return void (c.hidden = true);
     const s = Math.max(W / vw, H / vh), d = Math.min(devicePixelRatio || 1, 1 / s, 2), cw = Math.round(W * d), ch = Math.round(H * d);
-    if (c.width === cw && c.height === ch && !c.hidden && !this.fresh && now - this.at < 100) return;
-    this.fresh = false; this.at = now;
+    if (c.width === cw && c.height === ch && !c.hidden && !this.fresh && zoom === this.z && now - this.at < 100) return;
+    this.fresh = false; this.at = now; this.z = zoom;
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
     try {
       gl.viewport(0, 0, cw, ch); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
-      gl.uniform2f(this.u.part, W / (vw * s), H / (vh * s)); gl.uniform2f(this.u.px, 1 / vw, 1 / vh); gl.uniform1f(this.u.comic, this.mode === "comic" ? 1 : 0);
+      gl.uniform2f(this.u.part, W / (vw * s * zoom), H / (vh * s * zoom)); gl.uniform2f(this.u.px, 1 / (vw * zoom), 1 / (vh * zoom)); gl.uniform1f(this.u.comic, this.mode === "comic" ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3); c.hidden = false;
     } catch { this.gl = null; c.hidden = true; }
   }
