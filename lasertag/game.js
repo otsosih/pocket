@@ -4,6 +4,7 @@ import { Fighter, HP, WIN, CLIP, RELOAD_MS, FIRE_MS, SHIELD_MS, zoneAt, coverMap
 import { Gun } from "./gun.js";
 import { unlock, wake, play } from "./sound.js";
 import { Fx, FILTERS } from "./fx.js";
+import { Net, readCode, codeOf, cleanNick, tell, refuse } from "./net.js";
 
 const VISION = "./vendor/tasks-vision/", MODEL = "./vendor/efficientdet_lite0.tflite";
 const $ = id => document.getElementById(id);
@@ -16,7 +17,7 @@ const G = {
   phase: "menu",                   // menu → count → fight → over
   nick: "", band: "none", foe: { nick: "Соперник", band: "none", hp: HP, shieldUntil: 0 },
   me: new Fighter(), kills: 0, streak: 0, clip: CLIP, reloadUntil: 0, nextShot: 0, trigger: false,
-  conn: null, peer: null, ready: false, foeReady: false,
+  conn: null, get peer() { return net.peer; }, ready: false, foeReady: false,
   detector: null, detectAt: 0, tracks: [],
   pos: null, foePos: null, geo: null, geoDenied: false,
   marks: [], hitAt: -1e9, hitKind: "", spread: 0, foeShotAt: -1e9,
@@ -28,13 +29,56 @@ function paintBands() {
     const btn = document.createElement("button");
     btn.type = "button"; btn.setAttribute("aria-pressed", key === G.band);
     const dot = document.createElement("i"); if (b) dot.style.background = b.css;
-    btn.append(dot, b ? b.name : "Обычное"); btn.onclick = () => { G.band = key; paintBands(); };
+    btn.append(dot, b ? b.name : "Обычное"); btn.onclick = () => { G.band = key; keep("band", key); paintBands(); paintMenu(); };
     return btn;
   }));
 }
-function fail(msg) {
-  G.phase = "menu"; G.ready = G.foeReady = false; stopCamera(); $("hud").hidden = true;
-  show("start"); $("err").hidden = false; $("err").textContent = msg;
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+function note(msg) { $("err").hidden = !msg; $("err").textContent = msg || ""; }
+// Мягкий возврат в меню, без перезагрузки: iOS не спросит камеру заново, звук и модель остаются готовыми.
+function home(msg) {
+  op++; want = held = null; net.hang(); dropGuest("no");
+  const c = G.conn; G.conn = null; c?.close(); net.rest(false);
+  G.phase = "menu"; G.ready = G.foeReady = G.trigger = false; gun.up = false; stopCamera();
+  awake?.release?.().catch(() => {}); awake = null;
+  $("hud").hidden = true; document.body.classList.remove("dead", "low"); show("start"); note(msg); paintMenu();
+}
+const fail = home;
+
+// Список друзей. Строки не пересоздаём, иначе палец попадёт по кнопке, которой уже нет.
+const rows = new Map(); let edit = false, sure = null, sureT;
+function row(code) {
+  const li = document.createElement("li"), dot = document.createElement("i"), who = document.createElement("span"), nick = document.createElement("b"), sub = document.createElement("small"), btn = document.createElement("button");
+  who.append(nick, sub); li.append(dot, who, btn); btn.type = "button";
+  btn.onclick = () => {
+    if (!edit) return seek(code, true);
+    clearTimeout(sureT);
+    if (sure === code) { sure = null; net.remove(code); if (!net.friends.length) edit = false; }
+    else { sure = code; sureT = setTimeout(() => { sure = null; paintMenu(); }, 4000); }
+    paintMenu();
+  };
+  return { li, paint(f) {
+    const on = net.online(code); li.className = on ? "on" : ""; nick.textContent = f.nick; sub.textContent = on ? "в сети" : "не в сети";
+    btn.textContent = !edit ? "Позвать" : sure === code ? "Точно убрать?" : "Убрать"; btn.setAttribute("aria-label", `${btn.textContent}: ${f.nick}`);
+  } };
+}
+let had = null;
+function paintMenu() {
+  const list = net.friends, has = list.length > 0, el = $("start");
+  for (const [code, r] of rows) if (!net.friend(code)) { r.li.remove(); rows.delete(code); }
+  for (const f of list) { let r = rows.get(f.code); if (!r) { rows.set(f.code, r = row(f.code)); $("pals").append(r.li); } r.paint(f); }
+  $("friends").hidden = !has || !!room; $("edit").textContent = edit ? "Готово" : "Изменить";
+  if (had !== has) { had = has; $("me").open = !has; }          // друзья есть: они главные, настройки свёрнуты
+  el.classList.toggle("has", has && !room);
+  $("meText").textContent = `${cleanNick($("nick").value) || "Без ника"}, ${(BANDS[G.band]?.name || "Обычная одежда").toLowerCase()}`;
+  $("lead").textContent = room ? `${net.friend(room)?.nick || "Друг"} вызвал тебя на дуэль.` : "Два телефона, один двор. Поймай друга в прицел раньше, чем он тебя.";
+  $("go").textContent = room ? "Принять вызов" : has ? "Показать мой код" : "Вызвать друга"; $("go").className = has && !room ? "alt" : "main";
+  $("codeForm").hidden = !!room; $("netErr").hidden = net.state !== "off";
+  // Ссылка всегда открывается в Safari, а у приложения с экрана «Домой» своя память. Поэтому показываем ему код.
+  const web = /iP(hone|ad|od)/.test(navigator.userAgent) && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches;
+  let shut; try { shut = localStorage.getItem("tip"); } catch {}
+  $("tip").hidden = !web || (!room && !!shut); $("tipX").hidden = !!room;
+  $("tipText").textContent = room ? `Игра уже на экране «Домой»? Введи там код ${pretty(room)}` : "Поставь как приложение: Поделиться → На экран «Домой»";
 }
 
 // ---------- камера, пистолет, распознавание ----------
@@ -115,7 +159,13 @@ function targets(now) {
 }
 
 // ---------- связь ----------
-const roomLink = id => location.origin + location.pathname + "#j=" + id;
+const roomLink = code => location.origin + location.pathname + "#j=" + code, pretty = c => c.slice(0, 3) + " " + c.slice(3);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const net = new Net({ nick: () => cleanNick($("nick").value) || "Игрок", change: () => { paintMenu(); paintPal(); }, knock });
+let op = 0;                                    // номер последнего действия: всё, что ждало по старому, бросаем
+let want = null, held = null;                  // кого пускаем без вопросов ("*" — любого с кодом) и встречный вызов про запас
+let guest = null;                              // { conn, code, nick, t } — вызов друга на экране
+let room = null;                               // код из ссылки, по которой открыли страницу
 const send = m => { try { G.conn?.send(m); } catch {} };
 const sendState = () => send({ t: "st", hp: G.me.hp, deaths: G.me.deaths });
 
@@ -127,57 +177,125 @@ async function prepare() {                     // общее начало для
   if ($("gps").checked) startGeo();
   try { await startCamera(); } catch { fail("Нет доступа к камере. Разреши её: Настройки → Приложения → Safari → Камера."); return false; }
   loadAssets().catch(() => {});
-  G.peer?.destroy(); G.conn = null;
+  const c = G.conn; G.conn = null; c?.close();
   return true;
 }
+let prep;                                      // два быстрых нажатия не должны открыть камеру дважды
+async function begin() {
+  const my = ++op, ok = await (prep ||= prepare().finally(() => { prep = null; }));
+  if (my !== op) { if (!$("start").hidden) stopCamera(); return 0; }
+  return ok ? my : 0;
+}
+const say = (title, hint) => { $("waitText").textContent = title; $("waitHint").textContent = hint; };
+const canShare = on => { $("share").hidden = !on || !navigator.share; };
+$("share").onclick = () => navigator.share({ title: "Дуэль", url: roomLink(net.code) }).catch(() => {});
 async function host() {
-  if (!await prepare()) return;
-  const id = "lt" + Math.random().toString(36).slice(2, 9), hint = "Или отправь ссылку. Бой начнётся, когда друг подключится.";
-  show("wait"); $("waitText").textContent = "Пусть друг наведёт камеру на код"; $("waitHint").textContent = hint;
-  const qr = qrcode(0, "M"); qr.addData(roomLink(id)); qr.make();
-  $("qr").hidden = false; $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
-  $("share").hidden = !navigator.share;
-  $("share").onclick = () => navigator.share({ title: "Дуэль", url: roomLink(id) }).catch(() => {});
-  const peer = G.peer = new Peer(id);
-  peer.on("open", () => { $("waitHint").textContent = hint; });
-  peer.on("connection", c => { if (G.conn) c.on("open", () => c.close()); else bind(c); });
-  peer.on("error", () => { if (!G.conn) $("waitHint").textContent = "Нет связи с сервером. Проверь интернет."; });
-  // Пока ссылку отправляют в мессенджере, Safari рвёт связь с сервером: поднимаем её снова.
-  peer.on("disconnected", () => setTimeout(() => { if (!G.conn && peer.disconnected && !peer.destroyed) peer.reconnect(); }, 800));
+  if (!await begin()) return;
+  if (guest) return accept(takeGuest());
+  want = "*"; show("wait"); say("Пусть друг наведёт камеру на код", "Или отправь ссылку. Бой начнётся, когда друг подключится.");
+  const qr = qrcode(0, "M"); qr.addData(roomLink(net.code)); qr.make();
+  $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); $("myCode").textContent = pretty(net.code);
+  $("qr").hidden = $("codeLine").hidden = false; canShare(true);
 }
-async function join(id) {
-  if (!await prepare()) return;
-  show("wait"); $("qr").hidden = $("share").hidden = true;
-  $("waitText").textContent = "Подключаюсь к другу"; $("waitHint").textContent = "Обычно это пара секунд.";
-  const peer = G.peer = new Peer();
-  peer.on("open", () => bind(peer.connect(id, { reliable: true })));
-  peer.on("error", () => { if (!G.conn?.open) fail("Друг не найден. Пусть откроет игру и покажет новый код."); });
+// Зовём сами: друга из списка или того, чей код ввели или открыли по ссылке. Если его пока нет, пробуем снова.
+async function seek(code, pal) {
+  const my = await begin(); if (!my) return;
+  if (guest?.code === code) return accept(takeGuest());
+  const nick = net.friend(code)?.nick || "Друг", until = Date.now() + 300000;
+  want = code; $("qr").hidden = $("codeLine").hidden = true; canShare(false);
+  show("wait"); say(pal ? "Зовём на дуэль" : "Подключаюсь к другу", "Обычно это пара секунд.");
+  while (Date.now() < until) {
+    const r = await net.call(code, () => { if (pal) say(`${nick} видит твой вызов`, "Ждём ответа."); });
+    if (my !== op) return void r.conn?.close();
+    if (r.conn) { op++; want = null; return bind(r.conn); }
+    if (held?.open) return accept(held);
+    held = null;
+    const stop = { busy: `${nick} уже в бою. Позови чуть позже.`, no: `${nick} сейчас не может.`, silent: `${nick} не отвечает.`, gone: `${nick} вышел из игры.` }[r.why];
+    if (stop) return fail(stop);
+    if (r.why === "broker") say("Нет связи с сервером", "Проверь интернет. Пробую ещё раз.");
+    else if (r.why === "menu") say("Друг в меню", "Пусть откроет на своём телефоне экран с кодом.");
+    else if (r.why === "deaf") say(`${nick} не отвечает`, "Пусть откроет игру. Если она открыта, подключитесь к одному Wi-Fi.");
+    else if (pal) { say(`${nick} не в сети`, "Вызов придёт, как только он откроет игру. Или отправь ссылку."); want = "*"; canShare(true); }
+    else say("Друг пока не в сети", "Проверь код и попроси друга открыть игру. Я продолжаю искать.");
+    await sleep(3500); if (my !== op) return;
+  }
+  fail(`${nick} так и не появился. Попробуй позже.`);
 }
+function accept(conn) { op++; want = held = null; net.hang(); tell(conn, { t: "yes" }); bind(conn); }
+
+// К нам постучались с вызовом. Решаем, пустить сразу, спросить или отказать.
+function knock(conn, code, nick) {
+  if (G.conn && codeOf(G.conn.peer) === code) G.conn.close();   // тот же телефон пришёл заново, прежняя связь мертва
+  if (G.conn?.open) return refuse(conn, "busy");
+  if (want === "*" || want === code) {
+    // Позвали друг друга одновременно: главным считаем вызов того, у кого код меньше.
+    if (net.out?.code === code && net.code < code) { held = conn; return; }
+    return accept(conn);
+  }
+  if (!net.friend(code)) return refuse(conn, "menu");
+  if (want || guest) return refuse(conn, "busy");
+  const g = guest = { conn, code, nick, t: setTimeout(() => { dropGuest("silent"); note(`${nick} звал тебя на дуэль.`); }, 50000) };
+  conn.on("close", () => { if (guest !== g) return; dropGuest(); if (!$("wait").hidden) fail(`${nick} уже не ждёт.`); else note(`${nick} отменил вызов.`); });
+  $("askText").textContent = `${nick} зовёт на дуэль`; $("ask").hidden = false; $("yes").focus({ preventScroll: true }); play("go");
+}
+function takeGuest() { const g = guest; guest = null; $("ask").hidden = true; clearTimeout(g?.t); return g?.conn; }
+function dropGuest(why) { const c = takeGuest(); if (c && why) refuse(c, why); }
+$("no").onclick = () => dropGuest("no");
+$("yes").onclick = async () => {               // камеру и звук iOS даёт только после нажатия
+  const g = guest; if (!g) return;
+  clearTimeout(g.t); tell(g.conn, { t: "soon" }); $("ask").hidden = true;
+  $("qr").hidden = $("codeLine").hidden = true; canShare(false); show("wait"); say("Включаем камеру", "Если телефон спросит, разреши.");
+  if (await begin() && guest === g) accept(takeGuest());
+};
+
+// ---------- дружба: записываем, только когда согласны оба ----------
+const wish = { me: false, foe: false, done: false };
+function paintPal() {
+  const code = codeOf(G.conn?.peer), nick = G.foe.nick, live = !!G.conn?.open, known = !!code && !!net.friend(code);
+  $("pal").hidden = !code || (known ? !wish.done : !live);
+  $("palText").textContent = known ? `${nick} теперь в друзьях` : wish.foe ? `${nick} хочет в друзья` : wish.me ? `Ждём, когда ${nick} согласится` : "";
+  $("palBtn").hidden = known || wish.me; $("palBtn").textContent = wish.foe ? "Принять" : "Добавить в друзья";
+}
+function befriend(mine) {
+  const code = codeOf(G.conn?.peer); if (!code) return;
+  if (mine) { wish.me = true; net.asked.set(code, G.foe.nick); send({ t: "friend" }); }
+  else { wish.foe = true; if (net.friend(code) && !wish.me) { wish.me = true; send({ t: "friend" }); } }
+  if (wish.me && wish.foe && !net.friend(code)) { wish.done = true; net.add(code, G.foe.nick); }
+  paintPal();
+}
+$("palBtn").onclick = () => befriend(true);
+
 function bind(conn) {
-  G.conn = conn;
-  conn.on("open", async () => {
+  G.conn = conn; G.phase = "menu"; G.ready = G.foeReady = false; wish.me = wish.foe = wish.done = false; net.rest(true); dropGuest("busy"); note();
+  G.foe.nick = "Соперник"; G.foe.band = "none";
+  if (room) { room = null; history.replaceState(null, "", location.pathname + location.search); }
+  const start = async () => {
     send({ t: "hello", nick: G.nick, band: G.band }); if (G.pos) send({ t: "pos", ...G.pos });
     show("loading"); $("loadText").textContent = "Заряжаем пистолет";
-    try { await loadAssets(); } catch { conn.close(); return fail("Игра не загрузилась. Проверь интернет и обнови страницу."); }
-    if (!conn.open) return fail("Друг вышел, пока игра грузилась. Начните заново.");
+    try { await loadAssets(); } catch { if (G.conn === conn) fail("Игра не загрузилась. Проверь интернет и обнови страницу."); return; }
+    if (G.conn !== conn) return;
     $("loadText").textContent = "Готово. Ждём, пока загрузится друг"; ready();
-  });
-  conn.on("data", onData);
+  };
+  if (conn.open) start(); else conn.on("open", start);
+  conn.on("data", m => { if (G.conn === conn) onData(m); });
   conn.on("close", () => {
+    if (G.conn !== conn) return;
+    if (G.phase === "menu") return fail("Друг вышел. Позови его ещё раз.");
     if (G.phase === "count" || G.phase === "fight") endGame("Друг вышел", "");
     else if (G.phase === "over") $("overHint").textContent = "Друг вышел из игры.";
-    $("again").hidden = true;
+    $("again").hidden = true; paintPal(); net.rest(false);
   });
 }
 function onData(m) {
   if (!m || typeof m !== "object") return;
   const now = performance.now();
   if (m.t === "hello") {
-    G.foe.nick = String(m.nick || "").slice(0, 14) || "Соперник"; G.foe.band = Object.hasOwn(BANDS, m.band) ? m.band : "none";
+    G.foe.nick = cleanNick(m.nick) || "Соперник"; G.foe.band = Object.hasOwn(BANDS, m.band) ? m.band : "none";
   } else if (m.t === "ready") {
     G.foeReady = true; tryStart();
     if (G.phase === "over" && !G.ready) $("overHint").textContent = `${G.foe.nick} хочет ещё раз`;
-  } else if (m.t === "shot") { if (G.phase === "fight") { G.foeShotAt = now; play("far"); } }
+  } else if (m.t === "friend") befriend(false);
+  else if (m.t === "shot") { if (G.phase === "fight") { G.foeShotAt = now; play("far"); } }
   else if (m.t === "hit") {                    // соперник заявляет попадание в меня, урон считаю я сам
     if (G.phase !== "fight") return;
     const r = G.me.takeHit(m.zone, now); if (r !== "miss") hurt(r === "kill");
@@ -226,7 +344,7 @@ function endGame(title, snd) {
   $("over").dataset.r = snd; $("overText").textContent = title;
   $("overMe").textContent = G.kills; $("overFoe").textContent = G.me.deaths; $("overFoeNick").textContent = G.foe.nick;
   $("overHint").textContent = ""; $("again").hidden = !G.conn?.open; $("again").disabled = false;
-  show("over");
+  paintPal(); show("over");
 }
 
 // ---------- стрельба ----------
@@ -370,7 +488,7 @@ const hold = (el, down, up) => {
 };
 hold($("fire"), () => { G.trigger = true; fire(performance.now()); }, () => { G.trigger = false; });
 hold($("reload"), reload);
-$("exit").onclick = $("leave").onclick = $("cancel").onclick = () => { location.href = location.pathname + location.search; };
+for (const id of ["exit", "leave", "cancel", "stop"]) $(id).onclick = () => home();
 let lookT;
 $("look").onclick = () => {                    // фильтр у каждого свой, телефон его запоминает
   const keys = Object.keys(FILTERS), k = keys[(keys.indexOf(fx.mode) + 1) % keys.length]; fx.set(k);
@@ -380,10 +498,22 @@ $("look").onclick = () => {                    // фильтр у каждого
 $("again").onclick = () => { unlock(); $("again").disabled = true; $("overHint").textContent = `Ждём, когда ${G.foe.nick} нажмёт «Реванш»`; ready(); };
 for (const t of ["gesturestart", "contextmenu"]) addEventListener(t, e => e.preventDefault());
 
-if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx };   // только для проверок
-let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); } catch {}
+if (new URLSearchParams(location.search).has("test")) window.__LT = { G, gun, fx, net };   // только для проверок
+let saved; try { $("nick").value = localStorage.getItem("nick") || ""; saved = localStorage.getItem("look"); const b = localStorage.getItem("band"); if (Object.hasOwn(BANDS, b ?? "")) G.band = b; } catch {}
 fx.set(Object.hasOwn(FILTERS, saved ?? "") ? saved : "pubg");
-paintBands();
-const room = new URLSearchParams(location.hash.slice(1)).get("j");
-if (room) { $("lead").textContent = "Друг вызвал тебя на дуэль."; $("go").textContent = "Принять вызов"; }
-$("go").onclick = async () => { $("go").disabled = true; await (room ? join(room) : host()); $("go").disabled = false; };
+function readRoom() {                          // ссылку могли открыть и в уже открытой вкладке
+  const raw = new URLSearchParams(location.hash.slice(1)).get("j"), code = readCode(raw);
+  room = code && code !== net.code ? code : null; if (raw && !code) note("Ссылка старая. Попроси новую или введи код друга.");
+  paintMenu();
+}
+addEventListener("hashchange", () => { if (!$("start").hidden) readRoom(); });
+$("go").onclick = () => room ? seek(room) : host();
+$("codeForm").onsubmit = e => {
+  e.preventDefault(); const code = readCode($("code").value);
+  if (!code || code === net.code) return note(code ? "Это твой код. Нужен код друга." : "В коде 7 букв и цифр. Проверь, всё ли верно.");
+  $("code").blur(); $("code").value = ""; seek(code, !!net.friend(code));
+};
+$("edit").onclick = () => { edit = !edit; sure = null; paintMenu(); };
+$("nick").onchange = () => { keep("nick", cleanNick($("nick").value)); paintMenu(); };
+$("tipX").onclick = () => { keep("tip", "1"); $("tip").hidden = true; };
+paintBands(); readRoom(); net.start();
